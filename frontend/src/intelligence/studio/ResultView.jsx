@@ -1,7 +1,14 @@
 import { useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
-import { displayMetrics, fmtNumber, groupSeries, metricKeysOf, toTsv } from '../resultPresentation';
-import { dimLabel, metricLabel } from './content';
+import {
+  csvFilename,
+  displayMetrics,
+  fmtNumber,
+  groupSeries,
+  metricKeysOf,
+  saveCsv,
+  toCsv,
+} from '../resultPresentation';
+import { columnLabel, dimLabel, metricLabel } from './content';
 import { EASE } from './motion';
 import { IconChevron, IconDownload, IconTable, IconTrend } from './icons';
 
@@ -70,14 +77,14 @@ function MiniLine({ points, label }) {
       <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label} preserveAspectRatio="none">
         <defs>
           <linearGradient id="st-area" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="var(--st-accent)" stopOpacity="0.34" />
+            <stop offset="0%" stopColor="var(--st-accent)" stopOpacity="0.24" />
             <stop offset="100%" stopColor="var(--st-accent)" stopOpacity="0" />
           </linearGradient>
         </defs>
         <path d={area} fill="url(#st-area)" />
-        <path d={path} fill="none" stroke="var(--st-accent)" strokeWidth="2.4" strokeLinejoin="round" />
+        <path d={path} fill="none" stroke="var(--st-accent)" strokeWidth="2.2" strokeLinejoin="round" />
         {coords.map(([x, y], index) => (
-          <circle key={index} cx={x} cy={y} r={index === coords.length - 1 ? 4 : 2.4} fill="var(--st-accent)" />
+          <circle key={index} cx={x} cy={y} r={index === coords.length - 1 ? 3.6 : 2.2} fill="var(--st-accent)" />
         ))}
       </svg>
       <figcaption>
@@ -106,29 +113,20 @@ function Bars({ analysis, lang, onDrill }) {
             const value = Number(row[metric]) || 0;
             const ratio = Math.max(0.015, Math.min(1, value / max));
             return (
-              <motion.button
+              <button
                 type="button"
                 key={`${row.dimension}:${index}`}
                 className="st-bar"
                 onClick={() => onDrill?.(row, metric, result)}
-                initial={{ opacity: 0, x: 14 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ duration: 0.35, delay: Math.min(0.3, index * 0.03), ease: EASE }}
                 title={lang === 'en' ? 'Open records' : 'عرض السجلات'}
               >
                 <span className="st-bar__name">{row.dimension ?? '—'}</span>
                 <span className="st-bar__track" aria-hidden="true">
-                  <motion.span
-                    className="st-bar__fill"
-                    initial={{ scaleX: 0 }}
-                    animate={{ scaleX: ratio }}
-                    transition={{ duration: 0.55, delay: 0.05 + Math.min(0.25, index * 0.02), ease: EASE }}
-                    style={{ transformOrigin: '100% 50%' }}
-                  />
+                  <span className="st-bar__fill" style={{ transform: `scaleX(${ratio})`, transformOrigin: '0% 50%' }} />
                 </span>
                 <span className="st-bar__value">{fmtNumber(value)}</span>
                 <IconChevron size={14} />
-              </motion.button>
+              </button>
             );
           })}
         </div>
@@ -198,7 +196,7 @@ function RowsTable({ result, lang, t }) {
                     type="button"
                     onClick={() => setSort((current) => ({ key: column, dir: current.key === column ? -current.dir : 1 }))}
                   >
-                    {dimLabel(column, lang) === column ? column : dimLabel(column, lang)}
+                    {columnLabel(column, lang)}
                     {sort.key === column ? <span aria-hidden="true">{sort.dir === 1 ? ' ↑' : ' ↓'}</span> : null}
                   </button>
                 </th>
@@ -289,6 +287,7 @@ export default function ResultView({ analysis, lang, t, onDrill, onExport }) {
   const hasSeries = Array.isArray(result.series) && result.series.length > 0;
   const isTrend = plan.intent === 'TREND' || result.visualization === 'line';
   const [mode, setMode] = useState(isTrend ? 'chart' : hasSeries ? 'chart' : 'table');
+  const [exportError, setExportError] = useState('');
   const trendPoints = isTrend && hasSeries
     ? result.series.map((row) => ({
       label: row.dimension ?? row.date ?? '',
@@ -297,16 +296,27 @@ export default function ResultView({ analysis, lang, t, onDrill, onExport }) {
     : [];
 
   const exportRows = Array.isArray(result.rows) && result.rows.length ? result.rows : result.series || [];
+  const labelFor = (column) => {
+    const dimension = dimLabel(column, lang);
+    return dimension === column ? metricLabel(column, lang) : dimension;
+  };
+
+  // The export is the displayed dataset as CSV: real text/csv, UTF-8 with a BOM
+  // so Excel renders Arabic, RFC 4180 quoting, and a .csv filename. The object
+  // URL is created and revoked here, around the click, not before the browser
+  // starts the download.
   const exportCsv = () => {
-    const tsv = toTsv(exportRows);
-    if (!tsv) return;
-    const blob = new Blob([tsv], { type: 'text/tab-separated-values;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `eoc-analysis-${Date.now()}.tsv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    setExportError('');
+    const csv = toCsv(exportRows, labelFor);
+    if (!csv) {
+      setExportError(t.exportFailed);
+      return;
+    }
+    const saved = saveCsv(csv, csvFilename('eoc-analysis', result.plan?.question || analysis?.plan?.question || ''));
+    if (!saved) {
+      setExportError(t.exportFailed);
+      return;
+    }
     onExport?.();
   };
 
@@ -325,7 +335,11 @@ export default function ResultView({ analysis, lang, t, onDrill, onExport }) {
             <div className="st-kpi" key={entry.key}>
               <span className="st-kpi__label">{entry.label}</span>
               <span className="st-kpi__value">{fmtNumber(entry.value)}</span>
-              {metrics.length === 1 ? <span className="st-kpi__unit">{result.plan?.dimension ? dimLabel(result.plan.dimension, lang) : ''}</span> : null}
+              {metrics.length === 1 ? (
+                <span className="st-kpi__unit">
+                  {result.plan?.dimension ? dimLabel(result.plan.dimension, lang) : ''}
+                </span>
+              ) : null}
             </div>
           ))}
         </div>
@@ -349,22 +363,17 @@ export default function ResultView({ analysis, lang, t, onDrill, onExport }) {
         </div>
       ) : null}
 
-      <AnimatePresence mode="wait" initial={false}>
-        <motion.div
-          key={mode}
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -6 }}
-          transition={{ duration: 0.24, ease: EASE }}
-          className="st-result__body"
-        >
-          {mode === 'chart' && isTrend && trendPoints.length ? (
-            <MiniLine points={trendPoints} label={t.trend} />
-          ) : null}
-          {mode === 'chart' && !isTrend ? <Bars analysis={analysis} lang={lang} onDrill={onDrill} /> : null}
-          {mode === 'table' ? <RowsTable result={result} lang={lang} t={t} /> : null}
-        </motion.div>
-      </AnimatePresence>
+      {/* A CSS entrance keyed by the view: switching chart/table must never
+          wait for an exit animation to report completion. */}
+      <div key={mode} className="st-result__body">
+        {mode === 'chart' && isTrend && trendPoints.length ? (
+          <MiniLine points={trendPoints} label={t.trend} />
+        ) : null}
+        {mode === 'chart' && !isTrend ? <Bars analysis={analysis} lang={lang} onDrill={onDrill} /> : null}
+        {mode === 'table' ? <RowsTable result={result} lang={lang} t={t} /> : null}
+      </div>
+
+      {exportError ? <p className="st-export-error" role="alert">{exportError}</p> : null}
 
       {!hasSeries && !metrics.length && !(result.rows || []).length ? (
         <p className="st-result__empty">{result.message || t.emptyAnswer}</p>

@@ -9,6 +9,7 @@ import { MotionConfig } from 'framer-motion';
 import StudioShell from './StudioShell';
 import { cleanupGsap, playEnter, playExit, prefersReducedMotion, setCurtainVisible } from './motion';
 import { canUseStudio, readSession } from './auth';
+import eocMark from '../../logo1.jpg.png';
 import './studio.css';
 
 export default function StudioRoute() {
@@ -89,8 +90,8 @@ export default function StudioRoute() {
       <div className="st-viewport">
         <StudioShell lang="ar" onExit={exit} rootRef={rootRef} />
         <div className="st-curtain" data-enter="curtain" aria-hidden="true">
-          <span className="st-curtain__mark">◈</span>
-          <span className="st-curtain__text">{prefersReducedMotion() ? '' : 'EOC'}</span>
+          <img className="st-curtain__mark" src={eocMark} alt="" width="56" height="56" />
+          <span className="st-curtain__text">EOC</span>
         </div>
       </div>
     </MotionConfig>

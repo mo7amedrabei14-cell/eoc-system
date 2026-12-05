@@ -326,11 +326,28 @@ def _planner_nonexecution_answer(plan: dict, language: str) -> dict:
     unsupported_items = plan["unsupported_items"]
     if plan["status"] == "unsupported":
         status = Status.UNSUPPORTED_METRIC.value
-        message = (
-            "الطلب يتضمن عنصرًا غير مدعوم؛ لم يُنفّذ أي تحليل."
-            if language != "en"
-            else "The request includes an unsupported item; no analyses were executed."
+        unknown_dimension = next(
+            (
+                item.get("phrase")
+                for item in unsupported_items
+                if isinstance(item, dict) and item.get("reason_code") == "unsupported_dimension"
+            ),
+            None,
         )
+        if unknown_dimension:
+            message = (
+                "لا يوجد بُعد معتمد باسم «" + str(unknown_dimension) + "»؛ لم يُنفّذ أي تحليل. "
+                "جرّب الفرع أو تصنيف النشاط أو نوع النشاط أو التصنيف الخدمي."
+                if language != "en"
+                else "There is no approved dimension named \u201c" + str(unknown_dimension) + "\u201d; no analyses were executed. "
+                "Try branch, activity classification, activity type or service category."
+            )
+        else:
+            message = (
+                "الطلب يتضمن عنصرًا غير مدعوم؛ لم يُنفّذ أي تحليل."
+                if language != "en"
+                else "The request includes an unsupported item; no analyses were executed."
+            )
     else:
         status = Status.AMBIGUOUS_REQUEST.value
         message = (
@@ -929,7 +946,7 @@ class IntelligenceEngine:
             resolve_pending_categorical_clarification,
             response_to_engine_plans,
         )
-        from intelligence.followup import resolve_followup
+        from intelligence.followup import resolve_followup, unapproved_grouping_dimension
         from intelligence.glossary import apply_approved_definitions, match_approved_definitions
 
         def report_progress(stage: str, **details) -> None:
@@ -1143,6 +1160,23 @@ class IntelligenceEngine:
             plan_dict["status"] = "unsupported"
             plan_dict["unsupported_items"].extend(input_filter_unsupported)
             plan_dict = validate_structured_plan(plan_dict, catalog)
+
+        # A grouping field the catalog does not declare must not be dropped: an
+        # executed total would answer a different question than the one asked.
+        # The plan is refused before execution and the field is named.
+        if (
+            plan_dict.get("status") == "ready"
+            and not any(item.get("group_by") for item in plan_dict.get("analyses", []))
+        ):
+            unknown_grouping = unapproved_grouping_dimension(text, catalog)
+            if unknown_grouping:
+                plan_dict["status"] = "unsupported"
+                plan_dict.setdefault("unsupported_items", []).append(
+                    {"phrase": unknown_grouping, "reason_code": "unsupported_dimension"}
+                )
+                plan_dict["clarifications"] = []
+                plan_dict = validate_structured_plan(plan_dict, catalog)
+                planner_diagnostics["trace"].append("grouping.unsupported_dimension")
 
         if (
             requires_classification_clarification(text)

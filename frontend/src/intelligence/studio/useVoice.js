@@ -1,12 +1,26 @@
 // Voice capture for the studio: record locally, then transcribe only after the
 // user consents and reviews. Nothing here auto-sends a question.
+//
+// Every failure is named: permission, device, format, empty, too short,
+// consent and provider. The clip survives a failed transcription so the user can
+// retry it, and releasing the device is guaranteed on unmount.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import VoiceRecorder, { MAX_RECORDING_MS } from '../voiceRecorder';
+import VoiceRecorder, { MAX_RECORDING_MS, recorderErrorCode } from '../voiceRecorder';
 import { intelligenceApi } from '../api';
 import { getSpeechLanguage, waitForFemaleVoice } from '../voiceResponse';
 import { formatDuration } from './content';
 
 const CONSENT_KEY = 'eoc_intel_voice_consent';
+
+// Recorder failures map to one message each, so "not allowed" is never shown as
+// "no microphone".
+const START_ERRORS = {
+  permission_denied: 'voicePermissionDenied',
+  no_microphone: 'voiceNoMicrophone',
+  device_busy: 'voiceDeviceBusy',
+  insecure_context: 'voiceInsecure',
+  unsupported: 'voiceUnavailable',
+};
 
 export default function useVoice({ lang, t, onText, onNotice }) {
   const [capability, setCapability] = useState(null);
@@ -14,6 +28,7 @@ export default function useVoice({ lang, t, onText, onNotice }) {
   const [elapsed, setElapsed] = useState(0);
   const [level, setLevel] = useState(0);
   const [pending, setPending] = useState(null);
+  const [error, setError] = useState('');
   const [consent, setConsentState] = useState(() => {
     try {
       return localStorage.getItem(CONSENT_KEY) === 'true';
@@ -60,19 +75,23 @@ export default function useVoice({ lang, t, onText, onNotice }) {
     try {
       const outcome = await recorder.stop();
       recorderRef.current = null;
-      if (!outcome?.blob) return;
+      if (!outcome?.blob) {
+        setMode('idle');
+        return;
+      }
       blobRef.current = outcome.blob;
       setPending({ size: outcome.blob.size, durationMs: outcome.durationMs });
+      setError('');
       setMode('reviewing');
-    } catch (error) {
+    } catch (failure) {
       recorderRef.current = null;
       setMode('idle');
-      onNotice?.(error?.name === 'too_short' ? (lang === 'en' ? 'Recording too short.' : 'التسجيل قصير جدًا.') : t.emptyRecording);
+      setError(failure?.name === 'too_short' ? t.voiceTooShort : t.voiceEmpty);
     } finally {
       setElapsed(0);
       setLevel(0);
     }
-  }, [clearTimers, lang, onNotice, t.emptyRecording]);
+  }, [clearTimers, t.voiceEmpty, t.voiceTooShort]);
 
   const stopRef = useRef(stopRecording);
   stopRef.current = stopRecording;
@@ -80,14 +99,16 @@ export default function useVoice({ lang, t, onText, onNotice }) {
   const start = useCallback(async () => {
     if (mode === 'recording') return;
     onNotice?.('');
+    setError('');
     const recorder = new VoiceRecorder();
     recorderRef.current = recorder;
     try {
       await recorder.start();
-    } catch {
+    } catch (failure) {
       recorderRef.current = null;
       setMode('idle');
-      onNotice?.(t.voiceUnavailable);
+      const key = START_ERRORS[recorderErrorCode(failure)];
+      setError((key && t[key]) || t.voiceUnavailable);
       return;
     }
     setMode('recording');
@@ -102,7 +123,7 @@ export default function useVoice({ lang, t, onText, onNotice }) {
       const next = recorder.level();
       if (next !== null) setLevel(next);
     }, 120);
-  }, [mode, onNotice, t.voiceUnavailable]);
+  }, [mode, onNotice, t]);
 
   const cancel = useCallback(() => {
     clearTimers();
@@ -112,18 +133,21 @@ export default function useVoice({ lang, t, onText, onNotice }) {
     setPending(null);
     setElapsed(0);
     setLevel(0);
+    setError('');
     setMode('idle');
   }, [clearTimers]);
 
+  // `transcribe` is also the retry: a failed attempt keeps the clip, the
+  // consent choice and the review mode, so nothing has to be recorded twice.
   const transcribe = useCallback(async () => {
     const blob = blobRef.current;
     if (!blob) return;
     if (capability?.requires_external_consent && !consent) {
-      onNotice?.(t.consentNeeded);
+      setError(t.consentNeeded);
       return;
     }
     setMode('transcribing');
-    onNotice?.('');
+    setError('');
     try {
       const result = await intelligenceApi.transcribe(blob, {
         language: lang,
@@ -131,19 +155,19 @@ export default function useVoice({ lang, t, onText, onNotice }) {
       });
       const text = String(result?.text || '').trim();
       if (!text) {
-        setMode('idle');
-        onNotice?.(t.emptyRecording);
+        setMode('reviewing');
+        setError(t.voiceEmpty);
         return;
       }
       onText?.(text);
       blobRef.current = null;
       setPending(null);
       setMode('idle');
-    } catch (error) {
+    } catch (failure) {
       setMode('reviewing');
-      onNotice?.(error?.status === 503 ? t.voiceUnavailable : t.voiceFailed);
+      setError(failure?.status === 503 ? t.voiceUnavailable : t.transcribeFailed);
     }
-  }, [capability, consent, lang, onNotice, onText, t]);
+  }, [capability, consent, lang, onText, t]);
 
   const speak = useCallback(async (text) => {
     if (!text || !('speechSynthesis' in window)) return;
@@ -196,12 +220,15 @@ export default function useVoice({ lang, t, onText, onNotice }) {
     elapsedLabel: formatDuration(elapsed),
     level,
     pending,
+    pendingLabel: pending ? formatDuration(pending.durationMs) : '',
     consent,
     setConsent,
+    error,
     start,
     stop: stopRecording,
     cancel,
     transcribe,
+    retry: transcribe,
     speak,
     stopSpeaking,
   };

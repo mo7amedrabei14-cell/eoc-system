@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { IconMic, IconSend, IconStop } from './icons';
+import { IconMic, IconRetry, IconSend, IconStop } from './icons';
 import { EASE } from './motion';
 
 export default function Composer({
@@ -33,6 +33,7 @@ export default function Composer({
   const recording = voice.mode === 'recording';
   const reviewing = voice.mode === 'reviewing';
   const transcribing = voice.mode === 'transcribing';
+  const consentBlocked = voice.requiresConsent && !voice.consent;
 
   return (
     <div className="st-composer-wrap">
@@ -50,15 +51,19 @@ export default function Composer({
         {reviewing ? (
           <motion.div
             className="st-voicereview"
-            initial={{ opacity: 0, y: 8, height: 0 }}
-            animate={{ opacity: 1, y: 0, height: 'auto' }}
-            exit={{ opacity: 0, y: 6, height: 0 }}
-            transition={{ duration: 0.26, ease: EASE }}
+            initial={false}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.22, ease: EASE }}
           >
             <div className="st-voicereview__head">
               <span className="st-voicereview__dot" aria-hidden="true" />
               {t.reviewVoice}
+              {voice.pending?.durationMs ? (
+                <span className="st-voicereview__meta" dir="ltr">{voice.pendingLabel}</span>
+              ) : null}
             </div>
+            <p className="st-clarify__hint">{t.voiceReviewHint}</p>
             {voice.requiresConsent ? (
               <label className="st-consent">
                 <input
@@ -69,15 +74,32 @@ export default function Composer({
                 <span>{t.consent}</span>
               </label>
             ) : null}
+            {voice.error ? <p className="st-clarify__error" role="alert">{voice.error}</p> : null}
             <div className="st-voicereview__row">
-              <button type="button" className="st-primary" onClick={voice.transcribe} disabled={transcribing || (voice.requiresConsent && !voice.consent)}>
+              <button
+                type="button"
+                className="st-primary"
+                onClick={voice.transcribe}
+                disabled={transcribing || consentBlocked}
+              >
                 {transcribing ? t.transcribing : t.insertVoice}
               </button>
-              <button type="button" className="st-ghost" onClick={voice.cancel} disabled={transcribing}>{t.discard}</button>
+              {voice.error ? (
+                <button type="button" className="st-ghost" onClick={voice.retry} disabled={transcribing || consentBlocked}>
+                  <IconRetry size={14} /> {t.transcribeRetry || t.retry}
+                </button>
+              ) : null}
+              <button type="button" className="st-ghost" onClick={voice.cancel} disabled={transcribing}>
+                {t.discard}
+              </button>
             </div>
           </motion.div>
         ) : null}
       </AnimatePresence>
+
+      {voice.error && !reviewing ? (
+        <p className="st-clarify__error" role="alert">{voice.error}</p>
+      ) : null}
 
       <div className={`st-composer ${recording ? 'is-recording' : ''}`}>
         <div className="st-composer__field">
@@ -105,6 +127,7 @@ export default function Composer({
                 {Array.from({ length: 16 }).map((_, index) => (
                   <motion.i
                     key={index}
+                    initial={false}
                     animate={{ scaleY: 0.25 + Math.min(1, voice.level * 2.4) * ((index % 5) / 4 + 0.35) }}
                     transition={{ duration: 0.14, ease: 'linear' }}
                   />
@@ -124,11 +147,11 @@ export default function Composer({
             aria-label={recording ? t.micStop : t.mic}
             title={voice.available ? (recording ? t.micStop : t.mic) : t.voiceUnavailable}
           >
-            <IconMic size={19} />
+            <IconMic size={18} />
           </button>
           {busy ? (
             <button type="button" className="st-send is-stop" onClick={onStop} aria-label={t.stop} title={t.stop}>
-              <IconStop size={18} />
+              <IconStop size={17} />
             </button>
           ) : (
             <button
@@ -139,14 +162,12 @@ export default function Composer({
               aria-label={t.send}
               title={t.send}
             >
-              <IconSend size={18} />
+              <IconSend size={17} />
             </button>
           )}
         </div>
       </div>
-      <p className="st-composer__hint">
-        {lang === 'en' ? t.keyboardHint : t.keyboardHint}
-      </p>
+      <p className="st-composer__hint">{t.keyboardHint}</p>
     </div>
   );
 }

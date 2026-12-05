@@ -42,6 +42,7 @@ export default function Thread({
             key={message.id}
             message={message}
             index={index}
+            answered={messages.slice(index + 1).some((later) => later.role === 'user')}
             lang={lang}
             t={t}
             busy={busy}

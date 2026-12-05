@@ -46,7 +46,7 @@ export default function ProgressTrail({ stage, t }) {
       <div className="st-progress__track" aria-hidden="true">
         <motion.span
           className={`st-progress__fill ${failed ? 'is-failed' : ''}`}
-          initial={{ scaleX: 0.04 }}
+          initial={false}
           animate={{ scaleX: Math.max(0.04, Math.min(1, progress / 100)) }}
           transition={{ duration: 0.6, ease: EASE }}
           style={{ transformOrigin: '0% 50%' }}

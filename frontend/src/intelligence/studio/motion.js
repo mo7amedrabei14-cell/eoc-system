@@ -2,6 +2,11 @@
 //   GSAP        → coordinated enter/exit timelines and the hero→thread morph.
 //   Framer      → component-level transitions (turns, progress, drawer, results).
 //   Lenis       → the conversation scroller only.
+//
+// Every timeline here is fail-open. The stylesheet already renders the final
+// layout, so if GSAP throws, the tab is hidden, the user asked for reduced
+// motion, or the compositor is paused (a screenshot or an automated capture),
+// the stage is settled to its readable final frame instead of staying empty.
 import { gsap } from 'gsap';
 
 export const EASE = [0.22, 1, 0.36, 1];
@@ -19,62 +24,112 @@ function q(root, selector) {
   return root ? root.querySelectorAll(selector) : [];
 }
 
-/** Curtain lift + chrome settle. Returns a promise the route awaits. */
-function settle(root) {
-  if (!root) return;
-  gsap.set(root.querySelectorAll('[data-enter]'), { opacity: 1, x: 0, y: 0, clearProps: 'transform' });
-  const curtain = root.querySelector('[data-enter="curtain"]');
-  if (curtain) gsap.set(curtain, { opacity: 0, pointerEvents: 'none' });
+function curtainOf(root) {
+  return root ? root.querySelector('[data-enter="curtain"]') : null;
 }
 
+/** Put every entrance element at its final, readable frame. */
+function settle(root) {
+  if (!root) return;
+  try {
+    gsap.killTweensOf(['[data-enter]', '[data-enter="curtain"]']);
+    gsap.set(root.querySelectorAll('[data-enter]'), { opacity: 1, x: 0, y: 0, clearProps: 'transform' });
+    const curtain = curtainOf(root);
+    if (curtain) gsap.set(curtain, { yPercent: 100, opacity: 1, pointerEvents: 'none' });
+  } catch {
+    // A missing GSAP tween must not hide content: CSS already shows it.
+  }
+}
+
+/**
+ * Entrance. Resolves when the stage is settled, never before.
+ * A safety timer plus a visibility listener guarantee the final frame even
+ * when the browser throttles or pauses timeline ticks.
+ */
 export function playEnter(root) {
-  // A hidden tab (background load, automated capture) must not wait for an
-  // entrance timeline that the compositor will never advance: show the final
-  // layout immediately instead of leaving an empty stage.
-  if (!root || prefersReducedMotion() || document.visibilityState === 'hidden') {
+  if (!root) return Promise.resolve();
+  if (prefersReducedMotion() || document.visibilityState === 'hidden') {
     settle(root);
     return Promise.resolve();
   }
-  const safety = window.setTimeout(() => settle(root), 2600);
-  // A capture or a background switch freezes the compositor mid-timeline.
-  // Settle to the final frame so the stage is never left empty.
-  const onVisibility = () => {
-    if (document.visibilityState === 'hidden') settle(root);
+
+  let timer = 0;
+  let visibilityListener = null;
+  const finish = () => {
+    window.clearTimeout(timer);
+    if (visibilityListener) document.removeEventListener('visibilitychange', visibilityListener);
+    settle(root);
   };
-  document.addEventListener('visibilitychange', onVisibility);
-  const tl = gsap.timeline({ onComplete: () => document.removeEventListener('visibilitychange', onVisibility) });
-  tl.fromTo('[data-enter="curtain"]', { yPercent: 102 }, { yPercent: 0, duration: 0.9, ease: 'power4.inOut' })
-    // Readability floor: an interrupted entrance leaves legible text, never
-    // an empty stage. Full opacity is reached in well under a second.
-    .fromTo('[data-enter="header"]', { y: -18, opacity: 0.4 }, { y: 0, opacity: 1, duration: 0.6, ease: EASE_OUT }, 0.45)
-    .fromTo(q(root, '[data-enter="rail"]'), { x: 26, opacity: 0.4 }, { x: 0, opacity: 1, duration: 0.7, ease: EASE_OUT, stagger: 0.05 }, 0.5)
-    .fromTo(q(root, '[data-enter="hero"]'), { y: 22, opacity: 0.4 }, { y: 0, opacity: 1, duration: 0.8, ease: EASE_OUT, stagger: 0.08 }, 0.55)
-    .fromTo('[data-enter="curtain"]', { opacity: 1 }, { opacity: 0, duration: 0.5, ease: 'power2.out', pointerEvents: 'none' }, 0.95)
-    .add(() => window.clearTimeout(safety), 1);
-  return tl.then(() => window.clearTimeout(safety));
+  try {
+    timer = window.setTimeout(finish, 2000);
+    visibilityListener = () => {
+      if (document.visibilityState === 'hidden') finish();
+    };
+    document.addEventListener('visibilitychange', visibilityListener);
+
+    const tl = gsap.timeline({ onComplete: finish });
+    // The curtain is already off-screen; the entrance never depends on it.
+    tl.fromTo('[data-enter="header"]', { opacity: 0.9, y: -8 }, { opacity: 1, y: 0, duration: 0.45, ease: EASE_OUT }, 0)
+      .fromTo(q(root, '[data-enter="rail"]'), { opacity: 0.9, x: 10 }, { opacity: 1, x: 0, duration: 0.5, ease: EASE_OUT }, 0.05)
+      .fromTo(q(root, '[data-enter="hero"]'), { opacity: 0.9, y: 10 }, { opacity: 1, y: 0, duration: 0.55, ease: EASE_OUT, stagger: 0.05 }, 0.08);
+    return Promise.resolve(tl).then(finish, finish);
+  } catch {
+    finish();
+    return Promise.resolve();
+  }
 }
 
-/** Reverse curtain before the route is released. */
+/** Reverse curtain before the route is released. Always resolves. */
 export function playExit(root) {
   if (!root || prefersReducedMotion()) return Promise.resolve();
-  const tl = gsap.timeline();
-  tl.to(q(root, '.st-chrome, .st-hero, .st-thread'), { y: -14, opacity: 0, duration: 0.28, ease: 'power2.in', stagger: 0.03 })
-    .fromTo('[data-enter="curtain"]', { yPercent: 100, opacity: 1 }, { yPercent: 0, duration: 0.5, ease: 'power4.inOut' }, 0.12);
-  return tl.then();
+  try {
+    const tl = gsap.timeline();
+    tl.to(q(root, '.st-chrome, .st-hero, .st-thread, .st-dock'), {
+      y: -10,
+      opacity: 0,
+      duration: 0.24,
+      ease: 'power2.in',
+      stagger: 0.02,
+    }).fromTo(
+      '[data-enter="curtain"]',
+      { yPercent: 100, opacity: 1 },
+      { yPercent: 0, duration: 0.42, ease: 'power4.inOut' },
+      0.1
+    );
+    return Promise.resolve(tl).catch(() => undefined);
+  } catch {
+    return Promise.resolve();
+  }
 }
 
 /** Compress the hero away when the first question is committed. */
 export function morphHeroOut(heroEl) {
   if (!heroEl || prefersReducedMotion()) return Promise.resolve();
-  return gsap.to(heroEl, { opacity: 0, y: -18, scale: 0.985, duration: 0.42, ease: 'power2.inOut' });
+  try {
+    return Promise.resolve(
+      gsap.to(heroEl, { opacity: 0, y: -14, scale: 0.99, duration: 0.36, ease: 'power2.inOut' })
+    ).catch(() => undefined);
+  } catch {
+    return Promise.resolve();
+  }
 }
 
 export function setCurtainVisible(root) {
-  const curtain = root?.querySelector('[data-enter="curtain"]');
-  if (curtain) gsap.set(curtain, { yPercent: 100, opacity: 1 });
+  const curtain = curtainOf(root);
+  if (!curtain) return;
+  try {
+    // Parked below the viewport until an exit actually needs it.
+    gsap.set(curtain, { yPercent: 100, opacity: 1, pointerEvents: 'none' });
+  } catch {
+    // The stylesheet already parks it off-screen.
+  }
 }
 
 export function cleanupGsap(root) {
   if (!root) return;
-  gsap.killTweensOf(root.querySelectorAll('*'));
+  try {
+    gsap.killTweensOf(root.querySelectorAll('*'));
+  } catch {
+    // Nothing to clean.
+  }
 }

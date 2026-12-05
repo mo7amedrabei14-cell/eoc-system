@@ -75,6 +75,43 @@ _BOTTOM_RE = re.compile(
 )
 _YEAR_RE = re.compile(r"\b(20\d{2}|19\d{2})\b")
 
+# An explicit grouping request ("حسب الفرع", "grouped by branch"). Used to
+# detect a field the catalog does not have, so the planner cannot silently drop
+# it and answer with a different (total) number.
+_GROUP_TAIL_RE = re.compile(
+    r"(?:حسب|بواسط(?:ة|ه)|\bgroup(?:ed)?\s+by\b|\bby\b)\s+([^,،.؟?!\n]+)",
+    re.IGNORECASE,
+)
+_GROUP_STOP_RE = re.compile(
+    r"\s+(?:من\s+حيث|في|خلال|لعام|لسنة|لشهر|for|in|during|over)\s+",
+    re.IGNORECASE,
+)
+
+
+def unapproved_grouping_dimension(question: str, catalog: dict) -> str | None:
+    """The first dimension named in an explicit grouping request that the
+    catalog does not declare, or ``None`` when every named field resolves.
+
+    This is a *detector*, not a planner: it never invents a mapping. It only
+    lets the engine refuse a question like "عدد المهام حسب المنطقة" instead of
+    executing a plan whose grouping was silently dropped.
+    """
+    text = str(question or "")
+    for match in _GROUP_TAIL_RE.finditer(text):
+        tail = _GROUP_STOP_RE.split(match.group(1))[0]
+        parts = re.split(r"\s*(?:,|،|;|؛|\s+و\s+|\s+and\s+)\s*", tail)
+        for part in parts:
+            candidate = part.strip(" .؟?!:—-")
+            if not candidate:
+                continue
+            words = candidate.split()
+            for size in (3, 2, 1):
+                if _resolve_dimension(" ".join(words[:size]), catalog):
+                    break
+            else:
+                return " ".join(words[:3])
+    return None
+
 
 def _norm(value: str) -> str:
     text = unicodedata.normalize("NFKC", str(value or "")).casefold()

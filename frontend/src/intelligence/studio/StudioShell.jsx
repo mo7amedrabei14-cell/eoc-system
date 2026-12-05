@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
 import Lenis from 'lenis';
 import 'lenis/dist/lenis.css';
 import { COPY } from './content';
@@ -11,7 +10,7 @@ import Thread from './Thread';
 import Composer from './Composer';
 import Drilldown from './Drilldown';
 import { IconExit, IconMenu } from './icons';
-import { EASE } from './motion';
+import eocMark from '../../logo1.jpg.png';
 
 export default function StudioShell({ lang: initialLang = 'ar', onExit, rootRef }) {
   const [lang, setLang] = useState(initialLang === 'en' ? 'en' : 'ar');
@@ -46,13 +45,16 @@ export default function StudioShell({ lang: initialLang = 'ar', onExit, rootRef 
     draftsRef.current.set(draftKey, value);
   }, [draftKey]);
 
+  // Returns the ask promise so an inline confirmation can tell whether the
+  // round trip was accepted instead of assuming it was.
   const send = useCallback((text, options) => {
     const question = String(text || '').trim();
-    if (!question) return;
-    session.ask(question, options);
+    if (!question) return Promise.resolve(false);
+    const pending = session.ask(question, options);
     setInput('');
     draftsRef.current.set(draftKey, '');
     voice.stopSpeaking();
+    return pending;
   }, [draftKey, session, voice]);
 
   const openConversation = useCallback((id) => {
@@ -102,7 +104,14 @@ export default function StudioShell({ lang: initialLang = 'ar', onExit, rootRef 
   const hasThread = session.messages.length > 0;
 
   return (
-    <div className="st-root" dir={t.dir} lang={lang} ref={rootRef}>
+    <div
+      className="st-root"
+      dir={t.dir}
+      lang={lang}
+      ref={rootRef}
+      data-phase={session.phase}
+      data-messages={session.messages.length}
+    >
       <div className="st-atmosphere" aria-hidden="true">
         <span className="st-atmosphere__glow" />
         <span className="st-atmosphere__grid" />
@@ -119,13 +128,13 @@ export default function StudioShell({ lang: initialLang = 'ar', onExit, rootRef 
           >
             <IconMenu size={18} />
           </button>
-          <span className="st-header__mark" aria-hidden="true">◈</span>
+          <img className="st-header__mark" src={eocMark} alt="" width="36" height="36" aria-hidden="true" />
           <div className="st-header__ident">
-            <span className="st-header__brand">{t.brand}</span>
+            <span className="st-header__brand">{t.brand} — {t.brandSub}</span>
             <span className="st-header__crumb">
               <b>{t.studio}</b>
               <i aria-hidden="true">/</i>
-              {t.studioSub}
+              <span className="st-header__sub">{t.studioSub}</span>
             </span>
           </div>
         </div>
@@ -144,7 +153,7 @@ export default function StudioShell({ lang: initialLang = 'ar', onExit, rootRef 
             {lang === 'en' ? 'AR' : 'EN'}
           </button>
           <button type="button" className="st-exit" onClick={() => onExit?.()} title={t.exitHint}>
-            <IconExit size={17} />
+            <IconExit size={16} />
             <span>{t.exit}</span>
           </button>
         </div>
@@ -166,47 +175,33 @@ export default function StudioShell({ lang: initialLang = 'ar', onExit, rootRef 
       />
 
       <main className="st-stage">
-        <AnimatePresence mode="wait" initial={false}>
-          {hasThread ? (
-            <motion.div
-              key="thread"
-              className="st-stage__thread"
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.32, ease: EASE }}
-            >
-              <Thread
-                messages={session.messages}
-                lang={lang}
-                t={t}
-                busy={session.busy}
-                stage={session.stage}
-                notice={session.notice}
-                scrollTick={session.scrollTick}
-                scrollerRef={scrollerRef}
-                lenisRef={lenisRef}
-                onEdit={session.editQuestion}
-                onRetry={session.retry}
-                onSubmitClarification={(text) => send(text, { inputMethod: 'clarification' })}
-                onDrill={session.openDrill}
-                onExport={() => session.setNotice('')}
-                onOpenHistory={() => setRailOpen(true)}
-              />
-            </motion.div>
-          ) : (
-            <motion.div
-              key="hero"
-              className="st-stage__hero"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0, y: -12 }}
-              transition={{ duration: 0.3, ease: EASE }}
-            >
-              <Hero lang={lang} t={t} onPick={(question) => send(question)} />
-            </motion.div>
-          )}
-        </AnimatePresence>
+        {/* The stage renders exactly one state. A CSS entrance animates it; no
+            exit animation can ever gate or hide the thread. */}
+        {hasThread ? (
+          <div className="st-stage__thread">
+            <Thread
+              messages={session.messages}
+              lang={lang}
+              t={t}
+              busy={session.busy}
+              stage={session.stage}
+              notice={session.notice}
+              scrollTick={session.scrollTick}
+              scrollerRef={scrollerRef}
+              lenisRef={lenisRef}
+              onEdit={session.editQuestion}
+              onRetry={session.retry}
+              onSubmitClarification={(text) => send(text, { inputMethod: 'clarification' })}
+              onDrill={session.openDrill}
+              onExport={() => session.setNotice('')}
+              onOpenHistory={() => setRailOpen(true)}
+            />
+          </div>
+        ) : (
+          <div className="st-stage__hero">
+            <Hero lang={lang} t={t} onPick={(question) => send(question)} />
+          </div>
+        )}
 
         <div className="st-dock">
           {fatal ? <p className="st-fatal" role="alert">{fatal}</p> : null}

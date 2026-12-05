@@ -60,6 +60,22 @@ export const COPY = {
     submitClarification: 'تأكيد',
     clarification: 'توضيح مطلوب',
     clarificationHint: 'حدّد الحقل والقيمة المطلوبة لإكمال التحليل.',
+    clarificationValue: 'القيمة',
+    clarificationSending: 'جارٍ التأكيد…',
+    clarificationSent: 'تم تأكيد التوضيح.',
+    clarificationFailed: 'تعذّر إرسال التأكيد. حاول مرة أخرى.',
+    clarificationFieldRequired: 'أدخل القيمة أولًا.',
+    exportFailed: 'تعذّر إنشاء ملف CSV. حاول مرة أخرى.',
+    voicePermissionDenied: 'الميكروفون غير مسموح. اسمح بالوصول من إعدادات المتصفح ثم أعد المحاولة.',
+    voiceNoMicrophone: 'لم يُعثر على ميكروفون متصل.',
+    voiceDeviceBusy: 'الميكروفون مستخدم من تطبيق آخر.',
+    voiceInsecure: 'التسجيل يحتاج اتصالًا آمنًا (HTTPS) أو localhost.',
+    voiceTooShort: 'التسجيل قصير جدًا؛ تحدّث لثانية على الأقل.',
+    voiceEmpty: 'لم يُسجَّل أي صوت.',
+    voiceReviewHint: 'راجع النص قبل الإدراج. لن يُرسل السؤال تلقائيًا.',
+    transcribeFailed: 'تعذّر تحويل الصوت إلى نص.',
+    transcribeRetry: 'إعادة التحويل',
+    transcribePartial: 'نص المسودة من التسجيل — عدّله ثم أرسله بنفسك.',
     copy: 'نسخ',
     copied: 'تم النسخ',
     edit: 'تعديل السؤال',
@@ -170,6 +186,22 @@ export const COPY = {
     submitClarification: 'Confirm',
     clarification: 'Clarification needed',
     clarificationHint: 'Name the field and value to complete the analysis.',
+    clarificationValue: 'Value',
+    clarificationSending: 'Confirming…',
+    clarificationSent: 'Clarification confirmed.',
+    clarificationFailed: 'The confirmation could not be sent. Try again.',
+    clarificationFieldRequired: 'Enter the value first.',
+    exportFailed: 'The CSV file could not be created. Try again.',
+    voicePermissionDenied: 'Microphone access is blocked. Allow it in the browser settings, then retry.',
+    voiceNoMicrophone: 'No microphone was found on this device.',
+    voiceDeviceBusy: 'The microphone is in use by another application.',
+    voiceInsecure: 'Recording needs a secure connection (HTTPS) or localhost.',
+    voiceTooShort: 'The recording is too short; speak for at least a second.',
+    voiceEmpty: 'No audio was recorded.',
+    voiceReviewHint: 'Review the text before inserting it. The question is never sent automatically.',
+    transcribeFailed: 'The recording could not be transcribed.',
+    transcribeRetry: 'Transcribe again',
+    transcribePartial: 'Draft text from the recording — edit it, then send it yourself.',
     copy: 'Copy',
     copied: 'Copied',
     edit: 'Edit question',
@@ -343,6 +375,19 @@ export function dimLabel(key, lang) {
 export function metricLabel(key, lang) {
   const table = METRIC_LABELS[lang === 'en' ? 'en' : 'ar'];
   return table[key] || String(key || '').replace(/_/g, ' ');
+}
+
+// Table columns arrive as raw result keys ("tasks count", "activity_type").
+// Resolve them through the catalog vocabulary, then fall back to a readable
+// form; never show a raw ``dimension`` or a snake_case identifier.
+export function columnLabel(key, lang) {
+  const raw = String(key || '');
+  const normalized = raw.replace(/\s+/g, '_');
+  const suffix = lang === 'en' ? 'en' : 'ar';
+  if (DIM_LABELS[suffix][normalized]) return DIM_LABELS[suffix][normalized];
+  if (METRIC_LABELS[suffix][normalized]) return METRIC_LABELS[suffix][normalized];
+  if (normalized === 'dimension') return lang === 'en' ? 'Field' : 'البُعد';
+  return raw.replace(/_/g, ' ');
 }
 
 export function relativeStamp(value, lang) {

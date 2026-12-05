@@ -6,6 +6,8 @@
 
 const META_KEYS = new Set(['dimension', 'groups', 'rank']);
 
+export const CSV_MIME = 'text/csv;charset=utf-8';
+
 export function fmtNumber(value) {
   if (value === null || value === undefined || value === '') return '—';
   if (typeof value === 'number' && Number.isFinite(value)) {
@@ -83,6 +85,120 @@ export function displayMetrics(result, labelFor = (key) => key) {
     unique.push(entry);
   }
   return unique;
+}
+
+/**
+ * One CSV field, RFC 4180 encoded.
+ *
+ * Commas, quotes and newlines are the reason a plain join breaks columns: a
+ * value with a comma is quoted, an embedded quote is doubled, and a value with a
+ * line break stays inside one quoted field. Objects are serialised rather than
+ * rendered as `[object Object]`, and a null or undefined value is an empty
+ * field, consistently for every row.
+ */
+export function csvCell(value) {
+  if (value === null || value === undefined) return '';
+  const text = typeof value === 'object' ? JSON.stringify(value) : String(value);
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+/**
+ * A complete CSV document (without the BOM, which belongs to the download).
+ *
+ * `labelFor` only renames the header of a column; it never changes a value,
+ * so the file carries exactly the figures and Arabic text on screen.
+ */
+export function toCsv(rows, labelFor = (column) => column) {
+  if (!Array.isArray(rows) || rows.length === 0) return '';
+  const columns = [...new Set(rows.flatMap((row) => Object.keys(row || {})))];
+  if (!columns.length) return '';
+  const header = columns.map((column) => csvCell(labelFor(column))).join(',');
+  const body = rows.map((row) => columns.map((column) => csvCell(row?.[column])).join(','));
+  return [header, ...body].join('\r\n');
+}
+
+/** A safe `.csv` filename: no path separators, no query punctuation. */
+export function csvFilename(prefix = 'eoc-analysis', question = '', stamp = Date.now()) {
+  const slug = String(question || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\\/:*?"<>|]+/g, ' ')
+    .replace(/\s+/g, '-')
+    .slice(0, 48)
+    .replace(/^-+|-+$/g, '');
+  return `${prefix}${slug ? `-${slug}` : ''}-${stamp}.csv`;
+}
+
+/**
+ * Download a CSV document.
+ *
+ * The order matters: the URL is created, the anchor is attached and clicked,
+ * then removed, and the URL is revoked on a later task. Revoking immediately
+ * after `click()` can cancel the download in some browsers, while never
+ * revoking leaks the blob for the life of the document.
+ */
+export function saveCsv(csv, filename) {
+  if (!csv || typeof document === 'undefined') return false;
+  const blob = new Blob(['\ufeff', csv], { type: CSV_MIME });
+  const url = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.rel = 'noopener';
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+    return true;
+  } catch {
+    URL.revokeObjectURL(url);
+    return false;
+  }
+}
+
+/**
+ * The text a confirmation sends for a structured clarification.
+ *
+ * When the user keeps the clarification's own selected dimension, the backend
+ * already has it and the bare value is the precise answer. A different candidate
+ * is named by its semantic id (underscores as spaces), which the resolver
+ * accepts — never a display label, which can differ from the approved catalog
+ * label and force the same question twice.
+ */
+export function clarificationAnswerText(dimension, selectedDimension, value) {
+  const text = String(value ?? '').trim();
+  if (!text) return '';
+  const key = String(dimension || '');
+  if (!key || key === selectedDimension) return text;
+  return `${key.replace(/_/g, ' ')}: ${text}`;
+}
+
+/**
+ * The clarification objects an answer actually carries.
+ *
+ * The engine returns `clarification_details` (structured: question, expected
+ * type, candidate dimensions, selected dimension) and, for compatibility,
+ * `clarifications` as plain question strings. The UI must prefer the structured
+ * list; reading the string list produced an empty card with a button that could
+ * never be enabled.
+ */
+export function clarificationItems(answer) {
+  const details = Array.isArray(answer?.clarification_details)
+    ? answer.clarification_details
+    : [];
+  const legacy = Array.isArray(answer?.clarifications) ? answer.clarifications : [];
+  const source = details.length ? details : legacy;
+  return source
+    .map((item) => (typeof item === 'string' ? { question: item } : item))
+    .filter(
+      (item) =>
+        item
+        && typeof item === 'object'
+        && typeof item.question === 'string'
+        && item.question.trim()
+    );
 }
 
 export function toTsv(rows) {

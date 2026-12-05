@@ -11,6 +11,8 @@ import {
   fmtNumber,
   groupSeries,
   metricKeysOf,
+  saveCsv,
+  toCsv,
   toTsv,
 } from './resultPresentation';
 import {
@@ -302,6 +304,17 @@ function relativeStamp(value, lang) {
 }
 
 function downloadCsv(name, rows) {
+  try {
+    const csv = toCsv(rows);
+    if (!csv) return;
+    saveCsv(csv, name);
+    return;
+  } catch {
+    // Download is a convenience; never break the answer for it.
+  }
+}
+
+function unusedDownloadCsv(name, rows) {
   try {
     const blob = new Blob(['\ufeff', toTsv(rows)], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);

@@ -2,8 +2,10 @@ import { useState } from 'react';
 import { motion } from 'framer-motion';
 import ResultView from './ResultView';
 import Clarification from './Clarification';
+import { clarificationItems } from '../resultPresentation';
 import { IconCopy, IconEdit, IconRetry } from './icons';
 import { EASE } from './motion';
+import eocMark from '../../logo1.jpg.png';
 
 function CopyButton({ text, t }) {
   const [copied, setCopied] = useState(false);
@@ -27,13 +29,13 @@ function CopyButton({ text, t }) {
   );
 }
 
-export default function Turn({ message, index, lang, t, busy, onEdit, onRetry, onSubmitClarification, onDrill, onExport }) {
+export default function Turn({ message, index, answered, lang, t, busy, onEdit, onRetry, onSubmitClarification, onDrill, onExport }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(message.content || '');
 
   if (message.role === 'system') {
     return (
-      <motion.div className="st-system" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, ease: EASE }} role="status">
+      <motion.div className="st-system" initial={false} animate={{ opacity: 1 }} role="status">
         <span>{message.content}</span>
         {message.retryQuestion ? (
           <button type="button" className="st-turn__action" onClick={() => onRetry(message.retryQuestion)} disabled={busy}>
@@ -48,9 +50,9 @@ export default function Turn({ message, index, lang, t, busy, onEdit, onRetry, o
     return (
       <motion.div
         className="st-question"
-        initial={{ opacity: 0, y: 10 }}
+        initial={false}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3, ease: EASE }}
+        transition={{ duration: 0.24, ease: EASE }}
       >
         <div className="st-question__mark" aria-hidden="true">{String(index + 1).padStart(2, '0')}</div>
         <div className="st-question__body">
@@ -99,18 +101,19 @@ export default function Turn({ message, index, lang, t, busy, onEdit, onRetry, o
 
   const answer = message.answer || {};
   const analyses = Array.isArray(answer.analyses) ? answer.analyses : [];
-  const clarifications = Array.isArray(answer.clarifications) ? answer.clarifications : [];
+  // Structured details first; the legacy string list is only a fallback.
+  const clarifications = clarificationItems(answer);
   const summary = answer.message || message.content || '';
 
   return (
     <motion.div
       className="st-answer"
-      initial={{ opacity: 0, y: 14 }}
+      initial={false}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.36, ease: EASE }}
+      transition={{ duration: 0.28, ease: EASE }}
     >
       <div className="st-answer__head">
-        <span className="st-answer__mark" aria-hidden="true">◈</span>
+        <img className="st-answer__mark" src={eocMark} alt="" aria-hidden="true" width="15" height="15" />
         <span className="st-answer__title">{t.analysis}</span>
         <div className="st-turn__actions st-turn__actions--inline">
           {summary ? <CopyButton text={summary} t={t} /> : null}
@@ -134,7 +137,14 @@ export default function Turn({ message, index, lang, t, busy, onEdit, onRetry, o
       ))}
 
       {clarifications.length ? (
-        <Clarification items={clarifications} lang={lang} t={t} disabled={busy} onSubmit={onSubmitClarification} />
+        <Clarification
+          items={clarifications}
+          lang={lang}
+          t={t}
+          disabled={busy}
+          answered={answered}
+          onSubmit={onSubmitClarification}
+        />
       ) : null}
 
       {!analyses.length && !clarifications.length ? (

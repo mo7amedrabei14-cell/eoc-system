@@ -9,7 +9,7 @@ import {
   IconShield,
   IconTable,
 } from './intelIcons';
-import { fmtNumber, groupSeries, metricKeysOf, toTsv } from './resultPresentation';
+import { fmtNumber, groupSeries, metricKeysOf, saveCsv, toCsv, toTsv } from './resultPresentation';
 
 const COPY = {
   ar: {
@@ -199,25 +199,11 @@ const STATUS_TONE = {
 };
 
 function downloadCsv(name, rows) {
-  const tsv = toTsv(rows);
-  if (!tsv) return;
-  const csv = tsv
-    .split('\n')
-    .map((line) => line.split('\t').map((cell) => `"${cell.replace(/"/g, '""')}"`).join(','))
-    .join('\r\n');
-  try {
-    const blob = new Blob([`\ufeff${csv}`], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = name;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
-  } catch {
-    // Download is a convenience; never break the answer for it.
-  }
+  // Real CSV, not a renamed TSV: commas inside a value must not split columns,
+  // and Excel needs the UTF-8 BOM to show Arabic correctly.
+  const csv = toCsv(rows);
+  if (!csv) return;
+  saveCsv(csv, name.endsWith('.csv') ? name : `${name}.csv`);
 }
 
 function StatusPill({ status, lang }) {
