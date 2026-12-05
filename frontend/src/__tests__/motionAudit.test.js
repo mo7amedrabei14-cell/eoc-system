@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runVisualTransition } from '../motion/visualTransitions.js';
 
-const read = (relativePath) => readFileSync(new URL(relativePath, import.meta.url), 'utf8');
+// Source assertions below are written with `\n`. Normalising line endings keeps
+// them meaningful on a Windows checkout (CRLF) instead of failing on EOL style.
+const read = (relativePath) =>
+  readFileSync(new URL(relativePath, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const cssKeyframeCount = (css, name) => (
   [...css.matchAll(new RegExp(`@keyframes\\s+${name}\\s*\\{`, 'g'))].length
 );

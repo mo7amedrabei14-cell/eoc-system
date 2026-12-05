@@ -46,6 +46,8 @@ from realtime import (
 from db import get_connection
 from pwdlib import PasswordHash
 from routers import users, missions, volunteers, branches
+# 🧠 Universal Intelligence Engine — registered as an isolated router.
+from intelligence.eoc.router import router as intelligence_router
 
 
 # 📡 إرسال حدث لحظي — نفس نمط مسارات الإضافة بالظبط: لا يُفسد العملية لو فشل
@@ -1412,6 +1414,7 @@ app.include_router(users.router)
 app.include_router(missions.router)
 app.include_router(volunteers.router)
 app.include_router(branches.router)
+app.include_router(intelligence_router)
 
 # 🧯 تنظيف نصوص الأخطاء قبل إرسالها لأي عميل (نقطة الصحة بلا مصادقة):
 #    حذف أي بيانات اعتماد مضمّنة داخل نص الاستثناء (user:pass@host) أو كلمات مرور.

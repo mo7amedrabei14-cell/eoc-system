@@ -145,6 +145,15 @@ test('انتهاء المهلة (AbortError) بيتقال بصراحة ومدت�
   assert.match(res.error, /3 ثانية/);
 });
 
+test('المهلة تنهي الفحص حتى لو fetch تجاهل AbortController', async () => {
+  const startedAt = Date.now();
+  const res = await withFetch(() => new Promise(() => {}), () => checkServerHealth({ timeoutMs: 5 }));
+  assert.equal(res.ok, false);
+  assert.equal(res.reachable, false);
+  assert.match(res.error, /لا رد خلال/);
+  assert.ok(Date.now() - startedAt < 500, 'الفحص لا يبقى معلقاً بعد انتهاء المهلة');
+});
+
 test('فشل الشبكة العادي بيرجّع رسالة الخطأ نفسها', async () => {
   const res = await withFetch(async () => { throw new Error('Failed to fetch'); }, () => checkServerHealth());
   assert.equal(res.ok, false);

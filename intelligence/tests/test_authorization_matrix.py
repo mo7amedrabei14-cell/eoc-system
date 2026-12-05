@@ -1,0 +1,154 @@
+"""Explicit authorization matrix: Owner, Manager, Supervisor (and a non-analyst).
+
+Every endpoint is exercised for every role, so a future change that widens an
+endpoint's audience fails here rather than in production.
+"""
+
+from __future__ import annotations
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from intelligence.eoc import router as router_module
+from intelligence.eoc.host import EOCHostAdapter
+from intelligence.eoc.sync import SyncService
+from intelligence.service import IntelligenceService
+from intelligence.tests.conftest import HEADERS, DictSource, row
+
+ANALYZE_ROUTES = (
+    ("get", "/api/intelligence/status", None),
+    ("get", "/api/intelligence/catalog", None),
+    ("get", "/api/intelligence/dashboard", None),
+    ("get", "/api/intelligence/conversations", None),
+    ("post", "/api/intelligence/ask", {"question": "كم عدد المهام؟"}),
+    ("post", "/api/intelligence/drilldown", {"metric": "tasks_count"}),
+)
+
+OWNER_ROUTES = (
+    ("get", "/api/intelligence/owner/overview", None),
+    ("get", "/api/intelligence/owner/history", None),
+    ("get", "/api/intelligence/owner/quality", None),
+    ("get", "/api/intelligence/owner/audit", None),
+    ("get", "/api/intelligence/owner/metrics", None),
+    ("get", "/api/intelligence/owner/discovery", None),
+    ("get", "/api/intelligence/owner/google/authorize-url", None),
+    ("get", "/api/intelligence/owner/google/spreadsheets", None),
+    ("post", "/api/intelligence/owner/sync", None),
+    ("post", "/api/intelligence/owner/tabs", None),
+    ("post", "/api/intelligence/owner/metrics/tasks_count", {"enabled": True}),
+    ("post", "/api/intelligence/owner/approved-objects", {"objects": []}),
+)
+
+# The secrets of this matrix: who may do what.
+ANALYSTS = ("OWNER", "MANAGER", "SUPERVISOR")
+OWNER_ONLY = ("OWNER",)
+
+
+@pytest.fixture()
+def service(tmp_path, monkeypatch):
+    monkeypatch.setenv("INTELLIGENCE_SQLITE_PATH", str(tmp_path / "matrix.db"))
+    monkeypatch.setenv("INTELLIGENCE_ALLOW_SQLITE_FALLBACK", "1")
+    monkeypatch.setenv("INTELLIGENCE_SCHEDULER_SECRET", "test-scheduler-secret")
+    monkeypatch.delenv("GOOGLE_CLIENT_ID", raising=False)
+    from intelligence.settings import get_settings
+
+    get_settings(refresh=True)
+    instance = IntelligenceService(adapter_preference="sqlite")
+    SyncService(instance.repository).run(
+        DictSource(
+            HEADERS,
+            [
+                row("T-001", "2026-01-05", "القاهرة", services=[("أسر", 10)]),
+                row("T-002", "2026-01-12", "الجيزة", services=[("أسر", 7)]),
+            ],
+        ),
+        trigger="test",
+    )
+    yield instance
+    instance.adapter.close()
+
+
+@pytest.fixture()
+def app(service, monkeypatch):
+    monkeypatch.setattr(router_module, "get_service", lambda: service)
+    application = FastAPI()
+    application.include_router(router_module.router)
+    return application
+
+
+def _client(app, role: str) -> TestClient:
+    host = EOCHostAdapter()
+    principal = host.resolve_principal(
+        {"user_id": 10, "role_name": role, "full_name": role.title()}
+    )
+    app.dependency_overrides[router_module.current_principal] = lambda: principal
+    return TestClient(app)
+
+
+def _call(client: TestClient, method: str, path: str, body):
+    if method == "get":
+        return client.get(path)
+    return client.post(path, json=body)
+
+
+@pytest.mark.parametrize("role", ANALYSTS)
+@pytest.mark.parametrize("method,path,body", ANALYZE_ROUTES)
+def test_analysts_can_use_the_analytical_experience(app, role, method, path, body):
+    response = _call(_client(app, role), method, path, body)
+    assert response.status_code != 403, f"{role} should reach {path} ({response.text[:120]})"
+
+
+@pytest.mark.parametrize("method,path,body", ANALYZE_ROUTES)
+def test_non_analyst_roles_are_rejected(app, method, path, body):
+    response = _call(_client(app, "YOUTH"), method, path, body)
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize("role", OWNER_ONLY)
+@pytest.mark.parametrize("method,path,body", OWNER_ROUTES)
+def test_owner_reaches_every_configuration_endpoint(app, role, method, path, body):
+    response = _call(_client(app, role), method, path, body)
+    assert response.status_code != 403, f"{role} was refused {path}"
+
+
+@pytest.mark.parametrize("role", ("MANAGER", "SUPERVISOR"))
+@pytest.mark.parametrize("method,path,body", OWNER_ROUTES)
+def test_managers_and_supervisors_are_refused_configuration(app, role, method, path, body):
+    response = _call(_client(app, role), method, path, body)
+    assert response.status_code == 403, f"{role} reached {path} ({response.status_code})"
+
+
+@pytest.mark.parametrize("role", ("MANAGER", "SUPERVISOR"))
+def test_only_owner_can_trigger_synchronization(app, role):
+    response = _client(app, role).post("/api/intelligence/owner/sync")
+    assert response.status_code == 403
+    # And nothing was written: no new snapshot was published.
+    service = router_module.get_service()
+    assert service.repository.snapshot_history(5)[0]["status"] == "SUCCESS"
+
+
+@pytest.mark.parametrize("role", ("MANAGER", "SUPERVISOR"))
+def test_only_owner_can_modify_configuration(app, role):
+    client = _client(app, role)
+    assert client.post(
+        "/api/intelligence/owner/metrics/tasks_count", json={"enabled": False}
+    ).status_code == 403
+    assert client.post(
+        "/api/intelligence/owner/approved-objects", json={"objects": []}
+    ).status_code == 403
+    assert client.post(
+        "/api/intelligence/owner/source",
+        json={"kind": "file", "path": "does-not-matter"},
+    ).status_code == 403
+    # The metric is still enabled: the refused request changed nothing.
+    owner = _client(app, "OWNER").get("/api/intelligence/owner/metrics").json()
+    assert all(metric["enabled"] for metric in owner["metrics"])
+
+
+def test_scheduler_requires_the_secret_header(app):
+    client = TestClient(app)
+    assert client.post("/api/intelligence/scheduler/run").status_code == 403
+    assert client.post(
+        "/api/intelligence/scheduler/run", headers={"x-intelligence-scheduler": "wrong"}
+    ).status_code == 403

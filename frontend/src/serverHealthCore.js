@@ -28,34 +28,56 @@ export const healthUrl = (now = Date.now()) => `${BASE}${HEALTH_PATH}?t=${now}`;
 
 export async function checkServerHealth({ timeoutMs = TIMEOUT_MS } = {}) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
   const startedAt = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  const latency = () => Math.round(
+    (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt
+  );
+  let timer;
+  const request = (async () => {
+    try {
+      const res = await fetch(healthUrl(), {
+        method: 'GET',
+        cache: 'no-store',
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      });
+      const latencyMs = latency();
+      if (!res.ok) {
+        // ❗ رد HTTP غير سليم (502/503/504 من بوابة الاستضافة أو البروكسي، أو 500):
+        //    دي حكمها حكم «السيرفر مش مردود» — الخدمة نفسها مش شغالة، مش قاعدة البيانات.
+        return { reachable: false, ok: false, status: res.status, latencyMs, error: `HTTP ${res.status} من بوابة الاستضافة` };
+      }
+      const info = await res.json().catch(() => null);
+      if (!info || typeof info !== 'object') {
+        return { reachable: true, ok: false, latencyMs, error: 'رد غير مفهوم من السيرفر' };
+      }
+      return { reachable: true, ok: true, dbOk: info?.database?.ok !== false, info, latencyMs };
+    } catch (error) {
+      const timedOut = error?.name === 'AbortError';
+      return {
+        reachable: false,
+        ok: false,
+        error: timedOut ? `لا رد خلال ${Math.round(timeoutMs / 1000)} ثانية` : (error?.message || 'خطأ شبكة'),
+        latencyMs: latency(),
+      };
+    }
+  })();
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => {
+      resolve({
+        reachable: false,
+        ok: false,
+        error: `لا رد خلال ${Math.round(timeoutMs / 1000)} ثانية`,
+        latencyMs: latency(),
+      });
+      controller.abort();
+    }, Math.max(0, timeoutMs));
+  });
+
   try {
-    const res = await fetch(healthUrl(), {
-      method: 'GET',
-      cache: 'no-store',
-      signal: controller.signal,
-      headers: { Accept: 'application/json' },
-    });
-    const latencyMs = Math.round(((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt));
-    if (!res.ok) {
-      // ❗ رد HTTP غير سليم (502/503/504 من بوابة الاستضافة أو البروكسي، أو 500):
-      //    دي حكمها حكم «السيرفر مش مردود» — الخدمة نفسها مش شغالة، مش قاعدة البيانات.
-      return { reachable: false, ok: false, status: res.status, latencyMs, error: `HTTP ${res.status} من بوابة الاستضافة` };
-    }
-    const info = await res.json().catch(() => null);
-    if (!info || typeof info !== 'object') {
-      return { reachable: true, ok: false, latencyMs, error: 'رد غير مفهوم من السيرفر' };
-    }
-    return { reachable: true, ok: true, dbOk: info?.database?.ok !== false, info, latencyMs };
-  } catch (error) {
-    const timedOut = error?.name === 'AbortError';
-    return {
-      reachable: false,
-      ok: false,
-      error: timedOut ? `لا رد خلال ${Math.round(timeoutMs / 1000)} ثانية` : (error?.message || 'خطأ شبكة'),
-      latencyMs: Math.round(((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt)),
-    };
+    // AbortController is advisory: some fetch implementations and service
+    // workers ignore it. Race the request so callers always get a bounded result.
+    return await Promise.race([request, timeout]);
   } finally {
     clearTimeout(timer);
   }

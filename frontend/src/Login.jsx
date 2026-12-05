@@ -5,7 +5,6 @@ import { BASE } from './apiBase';
 // 🩺 حارس السيرفر: لو السيرفر واقع، صفحة الدخول نفسها تقول الحقيقة بدل رسالة
 // "تعذر الاتصال" العامة — والتلميذ يشوف تعليمات الرستر و Ctrl+Shift+R فوراً.
 import { useServerHealth, ServerDownOverlay } from './serverHealth';
-import { checkServerHealth } from './serverHealthCore';
 // 🔇 شاشة الدخول ليها مؤشرها الخاص (سبينر الزر) — حبة العمل العامة مكتومة هنا تماماً
 import { setWorkingSuppressed } from './workingToast';
 // 🎛️ توكنات الحركة الموحّدة للنظام (نوابض + easing فخم)
@@ -695,15 +694,8 @@ export default function Login() {
     let keepTransition = false;
 
     try {
-      // Preserve the existing server health check and its user-facing errors.
-      const health = await checkServerHealth({ timeoutMs: 8000 });
-      if (!health.reachable) {
-        setErrorMsg(language === 'ar'
-          ? '🚫 السيرفر مش شغال دلوقتي (مش مشكلة في بياناتك) — رستر السيرفر ثم اضغط Ctrl+Shift+R.'
-          : '🚫 The server is down right now (not your credentials) — restart it, then press Ctrl+Shift+R.');
-        return;
-      }
-
+      // The token endpoint is the authoritative login check. The health probe
+      // is advisory and must never block a valid authentication response.
       const response = await fetch(`${BASE}/token`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },

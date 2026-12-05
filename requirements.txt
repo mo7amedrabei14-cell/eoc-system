@@ -18,3 +18,5 @@ flask
 gunicorn
 beautifulsoup4
 python-dotenv
+# 🧠 Universal Intelligence Engine — تشفير توكنات مصادر البيانات (Google refresh token)
+cryptography

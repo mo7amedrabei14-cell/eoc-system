@@ -1,4 +1,4 @@
-import { useSyncExternalStore, useState, useEffect, useRef, useCallback, useMemo, useLayoutEffect, Fragment, memo, Component } from 'react';
+import { lazy, Suspense, useSyncExternalStore, useState, useEffect, useRef, useCallback, useMemo, useLayoutEffect, Fragment, memo, Component } from 'react';
 import { createPortal } from 'react-dom'; // ✅ createPortal يُصدَّر من react-dom (وليس react) في React 19
 import { useNavigate } from 'react-router-dom';
 import OwnerMessages from './components/OwnerMessages.jsx';
@@ -20,6 +20,8 @@ import { useServerHealth, ServerDownOverlay } from './serverHealth';
 // 💾 المسودات المحلية: أي استمارة مفتوحة بتتسجّل على جهاز المستخدم قبل الإرسال
 import { useFormDraft, DraftRestoreBar, DraftSavedHint } from './drafts';
 import { captureFields, applyFieldsWhenReady } from './draftsStore';
+// 🧠 مركز الذكاء التحليلي — وحدة مستقلة تُركّب كنقطة تنقل واحدة فقط
+const LazyIntelligencePage = lazy(() => import('./intelligence/IntelligencePage'));
 
 // 🔧 Module-level API base (frontend/src/apiBase.js) — module scope كما كان، لأن
 // MissionsView's live modal-sync effect بيجيب `${BASE}/api/missions/...` من نطاقه
@@ -3182,6 +3184,9 @@ useEffect(() => {
         : <div className="card-surface p-8 text-center"><h3 className="text-xl font-bold text-white mb-2">{language === 'ar' ? 'غير مصرح بالوصول' : 'Access denied'}</h3><p className="text-[var(--muted)]">{language === 'ar' ? 'هذه الصفحة متاحة للمالك والمشرفين فقط' : 'This page is open to the owner and supervisors only'}</p></div>;
       case 'audit': return <MemoAuditLogsView isOwner={isOwner} liveUpdateVersion={liveUpdateVersion.audit} />;
       case 'human_resources': return <MemoHumanResourcesView branches={branchesList} isOwner={isOwner} liveUpdateVersion={liveUpdateVersion.missions} lang={language} />;
+      case 'intelligence': return (isOwner || isSupervisor)
+        ? <Suspense fallback={<div className="p-8 text-center text-[var(--muted)]">{language === 'ar' ? 'جارٍ التحميل…' : 'Loading…'}</div>}><LazyIntelligencePage lang={language} isOwner={isOwner} /></Suspense>
+        : <div className="card-surface p-8 text-center rounded-3xl border border-[var(--border)]"><h3 className="text-xl font-bold text-white mb-2">{language === 'ar' ? 'غير مصرح بالوصول' : 'Access denied'}</h3><p className="text-[var(--muted)]">{language === 'ar' ? 'هذه الصفحة متاحة للمالك والمشرفين فقط.' : 'This page is open to the owner and supervisors only.'}</p></div>;
       case 'powerbi': return (isOwner || isSupervisor || isJoker)
         ? <MemoPowerBiView lang={language} />
         : <div className="card-surface p-8 text-center rounded-3xl border border-[var(--border)]"><h3 className="text-xl font-bold text-white mb-2">{language === 'ar' ? 'غير مصرح بالوصول' : 'Access denied'}</h3><p className="text-[var(--muted)]">{language === 'ar' ? 'هذه الصفحة متاحة للجوكر والمشرف والمالك فقط' : 'This page is open to joker, supervisors and owner only'}</p></div>;
@@ -3476,6 +3481,7 @@ useEffect(() => {
             {!isYouth && <NavItem icon={<AIIcon />} label="رصد الذكاء الاصطناعي" isActive={activeTab === 'ai_news'} onClick={() => handleNavigation('ai_news')} isOpen={isSidebarOpen} hasUpdate={newUpdates.ai_news} />}
             {!isYouth && weatherEligible && <NavItem icon={<WeatherIntelIcon />} label={language === 'ar' ? 'استخبارات الطقس' : 'Weather Intelligence'} isActive={activeTab === 'weather_intel'} onClick={() => handleNavigation('weather_intel')} isOpen={isSidebarOpen} />}
             {!isYouth && weatherEligible && <NavItem icon={<EarthquakeIcon />} label={language === 'ar' ? 'استخبارات الزلازل' : 'Earthquake Intelligence'} isActive={activeTab === 'eq_intel'} onClick={() => handleNavigation('eq_intel')} isOpen={isSidebarOpen} hasUpdate={newUpdates.eq_intel} />}
+            {(isOwner || isSupervisor) && <NavItem icon={<AIIcon />} label={language === 'ar' ? 'مركز الذكاء التحليلي' : 'Intelligence Center'} isActive={activeTab === 'intelligence'} onClick={() => handleNavigation('intelligence')} isOpen={isSidebarOpen} />}
 
             {/* 🛠️ القسم التشغيلي: كل الباقي بنفس ترتيبها — إدخال يدوي ومتابعة تشغيلية */}
             {isSidebarOpen && <p className="px-3 pt-3 pb-1.5 text-[max(0.625rem,9px)] font-extrabold uppercase tracking-[0.16em] text-[var(--faint)]">الوحدات التشغيلية</p>}
@@ -3606,6 +3612,7 @@ useEffect(() => {
                   {activeTab === 'wireless_handover' && (language === 'ar' ? 'تسليم أجهزة لاسلكي' : 'Wireless Handover')}
                   {activeTab === 'audit' && 'سجل النظام والعمليات (مراقب)'}
                   {activeTab === 'powerbi' && 'لوحة المؤشرات الرئيسية'}
+                  {activeTab === 'intelligence' && (language === 'ar' ? 'مركز الذكاء التحليلي' : 'Intelligence Center')}
                 </h1>
                 <span className={`hidden sm:inline-flex items-center gap-1.5 text-[max(0.6875rem,9.5px)] font-bold px-2.5 py-1 rounded-full shrink-0 ${realtimeConnected ? 'bg-[var(--ok-soft)] text-[var(--ok)]' : 'bg-[var(--warn-soft)] text-[var(--warn)]'}`}>
                   <span className={`status-dot ${realtimeConnected ? 'status-dot-live' : 'animate-pulse'}`}></span>

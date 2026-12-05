@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useLayoutEffect, useRef, useId, Children } from 'react';
+import { useState, useEffect, useMemo, useLayoutEffect, useRef, Children } from 'react';
 import { createPortal } from 'react-dom';
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -16,10 +16,15 @@ import { createPortal } from 'react-dom';
 //   للـ select الحقيقي، مع إضافتي: className → للغلاف، variant = field/cell/toolbar.
 // ═══════════════════════════════════════════════════════════════════════════
 
+// قائمة واحدة مفتوحة في الصفحة كلها: فتح أي اختيار يُغلق الآخر، فلا تبقى
+// قوائم عالقة فوق الصفحة بعد الانتقال أو بعد اختيار قيمة في مكان آخر.
+const openMenus = new Set();
+
 const EocSelect = ({
   children,
   className = '',
   variant = 'field',
+  searchable = true, // قوائم قصيرة (٢-٦ خيارات) بلا حقل بحث
   value,          // محكوم (controlled)
   defaultValue,   // غير محكوم
   onChange,
@@ -73,7 +78,7 @@ const EocSelect = ({
   });
 
   // النص المعروض في الغلاف
-  let labelText = '';
+  let labelText;
   let labelEmpty = false;
   if (selectedIndex >= 0) {
     labelText = options[selectedIndex].text;
@@ -103,7 +108,6 @@ const EocSelect = ({
       }
     }
     setVal(n.value !== undefined ? n.value : '');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [defaultValue, value, isControlled, options]);
 
   // حساب تموضع القائمة (تفتح للأسفل، وتقلب للأعلى قرب نهاية الشاشة، وترسو
@@ -130,12 +134,7 @@ const EocSelect = ({
     return { minW: rect.width, maxW, openUp, ...style };
   };
 
-  useLayoutEffect(() => {
-    if (!open) return;
-    const p = computePos();
-    if (p) setPos(p);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  // الموضع يُحسب في openMenu قبل الفتح؛ لا حاجة لإعادة ضبطه من effect.
 
   // إغلاق عند الضغط خارج الغلاف/القائمة، أو عند التمرير أو تغيير حجم النافذة
   useEffect(() => {
@@ -170,8 +169,22 @@ const EocSelect = ({
   }, [open]);
 
   const closeMenu = () => { setOpen(false); setActive(-1); };
+
+  // هويّة مستقرة لكل نسخة داخل سجل القوائم المفتوحة، تُسجَّل في effect (لا
+  // تُكتب refs أثناء الرسم).
+  const selfRef = useRef(null);
+  useEffect(() => {
+    const entry = { close: () => { setOpen(false); setActive(-1); } };
+    selfRef.current = entry;
+    return () => { openMenus.delete(entry); };
+  }, []);
+
   const openMenu = () => {
     if (disabled) return;
+    const self = selfRef.current;
+    // إغلاق أي قائمة أخرى مفتوحة (في أي مكان بالصفحة) قبل فتح هذه.
+    openMenus.forEach((entry) => { if (entry !== self) entry.close?.(); });
+    if (self) openMenus.add(self);
     // نحسب الموضع قبل فتح القائمة كي تظهر في موضعها الصحيح من أول إطار (بلا وميض).
     const p = computePos();
     if (p) setPos(p);
@@ -184,6 +197,9 @@ const EocSelect = ({
     if (!opt || opt.disabled) return; // خيار «اختر...» غير قابل للاختيار
     const n = nativeRef.current;
     if (!n) return;
+    // يُغلق أولًا: لو أبطأ أو حجب مُعالج الأب أي شيء، تبقى القائمة مغلقة
+    // بعد الاختيار في كل أرجاء الصفحة.
+    closeMenu();
     n.value = opt.value;
     if (!isControlled) setVal(String(opt.value));
     onChange?.({
@@ -192,7 +208,6 @@ const EocSelect = ({
       preventDefault: () => {},
       stopPropagation: () => {},
     });
-    closeMenu();
   };
 
   const handlePointerDown = (e) => {
@@ -260,7 +275,7 @@ const EocSelect = ({
         {children}
       </select>
 
-      <div className="eoc-select__value" aria-hidden="true">
+      <div className="eoc-select__value">
         <span className={`eoc-select__label${labelEmpty ? ' is-empty' : ''}`}>{labelText}</span>
         <svg className="eoc-select__caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="m6 9 6 6 6-6" />
@@ -276,6 +291,7 @@ const EocSelect = ({
             aria-hidden="true"
             style={pos ? { minWidth: pos.minW, maxWidth: pos.maxW, left: pos.left, right: pos.right, top: pos.top, bottom: pos.bottom } : undefined}
           >
+            {searchable && (
             <div className="eoc-select__search-wrap">
   <input
     ref={searchInputRef}
@@ -315,6 +331,7 @@ const EocSelect = ({
     className="eoc-select__search"
   />
 </div>
+            )}
 
 {visibleOptions.length === 0 ? (
   <div className="eoc-select__no-results">
