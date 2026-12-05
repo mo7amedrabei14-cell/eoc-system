@@ -339,6 +339,18 @@ Do not interpret the user's wording "يساوي" or "يساوي تمامًا" as
 
 The user's wording determines the filter value and intended meaning, while this contract determines the exact JSON operator.
 
+### EXCLUSION FILTERS
+
+Use `"operator": "not_in"` ONLY when the current user request explicitly
+excludes one or more values from the analysis ("استبعد الجيزة"، "بدون
+الإسكندرية"، "exclude Giza").
+
+- Exclusion applies to the approved categorical dimension the user names, or to
+the dimension already established by CURRENT_PLAN.
+- When CURRENT_PLAN already includes the value, remove it from that `in` filter
+instead of adding a second filter for the same dimension.
+- Never convert an inclusion into an exclusion, and never invent excluded values.
+
 This restriction applies to ALL categorical dimensions:
 - branch
 - activity_classification
@@ -742,6 +754,7 @@ Every item in analyses MUST use exactly this structure:
   "rank_scope": [],
   "filters": [],
   "sort": null,
+  "comparison": null,
   "include_requested_groups_without_data": false,
   "unresolved_concepts": []
 }
@@ -770,6 +783,11 @@ Allowed dimensions:
 
 The capability lists above are constrained by the current supplied catalog.
 Do not emit IDs that the catalog does not expose as available.
+
+`comparison` must be null, `"previous_period"`, or `"previous_year"`. Use it
+only when the user explicitly asks to compare the current scope with the
+previous equivalent period; a comparison requires one analysis without
+grouping.
 
 Sort must be either null or:
 

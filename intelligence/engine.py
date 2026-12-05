@@ -259,10 +259,14 @@ def _mark_emergency_unresolved(plan: dict, question: str, language: str, catalog
     updated["analyses"] = analyses
     updated["status"] = "unsupported" if plan.get("unsupported_items") else "clarification_needed"
     updated["clarifications"] = list(plan.get("clarifications", []))
+    # One specific question, anchored on the most likely dimension. The
+    # clarification records that dimension so a short answer ("طارئ") is enough;
+    # a different field can still be named explicitly.
     question_text = (
-        "Does emergency task refer to activity type or activity classification? State the field and value, or name another criterion."
+        "Should activity classification equal \u201cemergency\u201d? Reply "\
+        "\u201cactivity classification: emergency\u201d, or name another field and value."
         if language == "en"
-        else "\u0647\u0644 \u062a\u0634\u064a\u0631 \u00ab\u0627\u0644\u0645\u0647\u0627\u0645 \u0627\u0644\u0637\u0627\u0631\u0626\u0629\u00bb \u0625\u0644\u0649 \u0646\u0648\u0639 \u0627\u0644\u0646\u0634\u0627\u0637 \u0623\u0645 \u062a\u0635\u0646\u064a\u0641 \u0627\u0644\u0646\u0634\u0627\u0637\u061f \u0627\u0643\u062a\u0628 \u0627\u0644\u062d\u0642\u0644 \u0648\u0627\u0644\u0642\u064a\u0645\u0629\u060c \u0623\u0648 \u0627\u0630\u0643\u0631 \u0645\u0639\u064a\u0627\u0631\u064b\u0627 \u0622\u062e\u0631."
+        else "\u0647\u0644 \u062a\u0642\u0635\u062f \u0623\u0646 \u062a\u0635\u0646\u064a\u0641 \u0627\u0644\u0646\u0634\u0627\u0637 = \u00ab\u0637\u0627\u0631\u0626\u00bb\u061f \u0627\u0643\u062a\u0628 \u00ab\u062a\u0635\u0646\u064a\u0641 \u0646\u0634\u0627\u0637: \u0637\u0627\u0631\u0626\u00bb\u060c \u0623\u0648 \u062d\u062f\u0651\u062f \u062d\u0642\u0644\u064b\u0627 \u0648\u0642\u064a\u0645\u0629 \u0623\u062e\u0631\u0649 (\u0645\u062b\u0644 \u00ab\u0646\u0648\u0639 \u0627\u0644\u0646\u0634\u0627\u0637: \u0637\u0627\u0631\u0626\u00bb)."
     )
     available_dimensions = [
         item
@@ -290,7 +294,11 @@ def _mark_emergency_unresolved(plan: dict, question: str, language: str, catalog
                     "concepts": [emergency_concept],
                     "expected_type": "categorical_dimension_value",
                     "available_dimensions": available_dimensions,
-                    "selected_dimension": None,
+                    "selected_dimension": (
+                        "activity_classification"
+                        if "activity_classification" in available_dimensions
+                        else (available_dimensions[0] if available_dimensions else None)
+                    ),
                 }
             )
             replaced = True
@@ -303,7 +311,11 @@ def _mark_emergency_unresolved(plan: dict, question: str, language: str, catalog
                 "concepts": [emergency_concept],
                 "expected_type": "categorical_dimension_value",
                 "available_dimensions": available_dimensions,
-                "selected_dimension": None,
+                "selected_dimension": (
+                    "activity_classification"
+                    if "activity_classification" in available_dimensions
+                    else (available_dimensions[0] if available_dimensions else None)
+                ),
             }
         )
     return updated
@@ -917,6 +929,7 @@ class IntelligenceEngine:
             resolve_pending_categorical_clarification,
             response_to_engine_plans,
         )
+        from intelligence.followup import resolve_followup
         from intelligence.glossary import apply_approved_definitions, match_approved_definitions
 
         def report_progress(stage: str, **details) -> None:
@@ -1021,11 +1034,24 @@ class IntelligenceEngine:
             text,
             catalog,
         )
+        locally_followed_plan = (
+            resolve_followup(text, current_plan, catalog)
+            if locally_resolved_plan is None
+            else None
+        )
         if locally_resolved_plan is not None:
             plan_dict = locally_resolved_plan
             provider_key = "local_clarification_resolver"
             provider_error = ""
             planner_diagnostics["trace"].append("conversation_clarification.resolved_locally")
+        elif locally_followed_plan is not None:
+            # An explicit follow-up ("استبعد الجيزة", "قسمها حسب الفرع") updates
+            # only the named part of the previous plan. It is resolved locally so
+            # a provider outage can never reinterpret — and lose — a valid plan.
+            plan_dict = locally_followed_plan
+            provider_key = "local_followup_resolver"
+            provider_error = ""
+            planner_diagnostics["trace"].append("conversation_followup.resolved_locally")
         elif self.interpreter is None:
             plan_dict, provider_key, provider_error = {}, "none", "no interpreter"
         else:
@@ -1060,7 +1086,7 @@ class IntelligenceEngine:
         except (StructuredPlanError, TypeError, AttributeError) as exc:
             planner_diagnostics["validation_error"] = {
                 "stage": "structured_plan_validation",
-                "code": "INVALID_MODEL_OUTPUT" if provider_key not in {"heuristic", "local_clarification_resolver"} else "INVALID_LOCAL_PLAN",
+                "code": "INVALID_MODEL_OUTPUT" if provider_key not in {"heuristic", "local_clarification_resolver", "local_followup_resolver"} else "INVALID_LOCAL_PLAN",
                 "detail": str(exc)[:320],
             }
             provider_error = "invalid_model_output"

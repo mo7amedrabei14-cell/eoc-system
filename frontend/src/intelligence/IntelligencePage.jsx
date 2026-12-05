@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import './intelligence.css';
 import IntelligenceDashboard from './IntelligenceDashboard';
-import BotMode from './BotMode';
+import AskStudio from './AskStudio';
 import OwnerPanel from './OwnerPanel';
 import { IconSpark, IconGauge, IconChat, IconSliders } from './intelIcons';
 import { SPRING_SNAP, TAB_PAGE } from '../motion/tokens';
@@ -112,25 +112,25 @@ export default function IntelligencePage({ lang = 'ar', isOwner = false }) {
       {/* Enter-only transition: a keyed panel always mounts immediately, so a
           rapid tab/overlay switch can never leave an empty tab panel waiting
           for an exit animation that was interrupted. */}
-      <motion.div
-        key={tab}
-        id={`intel-panel-${tab}`}
-        role="tabpanel"
-        aria-labelledby={`intel-tab-${tab}`}
-        hidden={tab === 'bot'}
-        initial={TAB_PAGE.initial}
-        animate={TAB_PAGE.animate}
-      >
-        {tab === 'dashboard' && (
-          <IntelligenceDashboard lang={lang} onEnterBot={() => setTab('bot')} />
-        )}
-        {tab === 'settings' && isOwner && <OwnerPanel lang={lang} />}
-      </motion.div>
-      <BotMode
-        lang={lang}
-        active={tab === 'bot'}
-        onBack={() => setTab('dashboard')}
-      />
+      {tab === 'bot' ? (
+        <div id="intel-panel-bot" role="tabpanel" aria-labelledby="intel-tab-bot">
+          <AskStudio lang={lang} onBack={() => setTab('dashboard')} />
+        </div>
+      ) : (
+        <motion.div
+          key={tab}
+          id={`intel-panel-${tab}`}
+          role="tabpanel"
+          aria-labelledby={`intel-tab-${tab}`}
+          initial={TAB_PAGE.initial}
+          animate={TAB_PAGE.animate}
+        >
+          {tab === 'dashboard' && (
+            <IntelligenceDashboard lang={lang} onEnterBot={() => setTab('bot')} />
+          )}
+          {tab === 'settings' && isOwner && <OwnerPanel lang={lang} />}
+        </motion.div>
+      )}
     </div>
   );
 }

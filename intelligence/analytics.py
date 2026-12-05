@@ -104,8 +104,6 @@ class AnalyticsEngine:
         sql_ms = 0
         datasets_used: list[str] = []
 
-        print(f"DEBUG: validated.group_by_defs: {validated.group_by_defs}")
-        print(f"DEBUG: validated.dimension_def: {validated.dimension_def}")
         dimensions = list(validated.group_by_defs)
         if not dimensions and validated.dimension_def:
             dimensions = [validated.dimension_def]

@@ -24,7 +24,7 @@ from pydantic import (
 )
 
 from intelligence.errors import PlanValidationError
-from intelligence.models import DateRange, Filter, QueryPlan
+from intelligence.models import Comparison, DateRange, Filter, QueryPlan
 
 SemanticId = Annotated[
     StrictStr,
@@ -114,7 +114,9 @@ class Sort(PlannerModel):
 
 class CategoricalFilter(PlannerModel):
     dimension: CategoricalDimension
-    operator: Literal["in"]
+    # ``not_in`` expresses an exclusion the user stated explicitly
+    # ("استبعد الجيزة") without turning the request into a clarification.
+    operator: Literal["in", "not_in"]
     values: list[StrictStr] = Field(min_length=1, max_length=100)
 
     @field_validator("dimension")
@@ -181,6 +183,7 @@ class Analysis(PlannerModel):
     rank_scope: list[DimensionId] = Field(default_factory=list)
     filters: list[CategoricalFilter | DateFilter]
     sort: Sort | None
+    comparison: Literal["previous_period", "previous_year"] | None = None
     include_requested_groups_without_data: StrictBool
     unresolved_concepts: list[UnresolvedConcept]
 
@@ -210,9 +213,9 @@ class Analysis(PlannerModel):
             raise ValueError("analysis metrics must be unique")
         if len(set(self.group_by)) != len(self.group_by):
             raise ValueError("analysis grouping dimensions must be unique")
-        filter_dimensions = [item.dimension for item in self.filters]
-        if len(set(filter_dimensions)) != len(filter_dimensions):
-            raise ValueError("analysis filter dimensions must be unique")
+        filter_keys = [(item.dimension, item.operator) for item in self.filters]
+        if len(set(filter_keys)) != len(filter_keys):
+            raise ValueError("analysis filter dimensions must be unique per operator")
         date_dimensions = {"date", "month", "service_date", "service_month", "task_date"}
         if any(
             isinstance(item, CategoricalFilter) and item.dimension in date_dimensions
@@ -677,7 +680,8 @@ def _explicit_dimension_value(
                 continue
             remainder = text[raw_index + len(alias) :]
             value_match = re.match(
-                r"\s*(?::|：|=|->|—|-|is\b|means\b|refers\s+to\b)\s*(.*?)\s*$",
+                r"\s*(?::|：|=|->|—|-|is\b|means\b|refers\s+to\b"
+                r"|هو|هي|معناه|معناها|يعني|تعني)\s*(.*?)\s*$",
                 remainder,
                 flags=re.IGNORECASE,
             )
@@ -884,7 +888,7 @@ def response_to_engine_plans(
         dimensions = list(analysis["group_by"]) + [
             item["dimension"]
             for item in analysis["filters"]
-            if item["operator"] == "in"
+            if item["operator"] in ("in", "not_in")
         ]
         missing_dimensions = [
             public_id
@@ -913,6 +917,12 @@ def response_to_engine_plans(
                 for item in analysis["filters"]
                 if item["operator"] == "in" and len(item["values"]) > 1
             ]
+            if not compared_filters:
+                compared_filters = [
+                    item
+                    for item in analysis["filters"]
+                    if item["operator"] == "not_in"
+                ]
             if len(compared_filters) == 1:
                 semantic_groups = [compared_filters[0]["dimension"]]
         group_by = [dimension_id(item) for item in semantic_groups]
@@ -958,13 +968,18 @@ def response_to_engine_plans(
                     )
                     invalid_filter = True
                     continue
-                filters.append(
-                    Filter(
-                        field=resolved_dimension,
-                        op="eq" if len(values) == 1 else "in",
-                        value=values[0] if len(values) == 1 else values,
+                if item["operator"] == "not_in":
+                    filters.append(
+                        Filter(field=resolved_dimension, op="not_in", value=values)
                     )
-                )
+                else:
+                    filters.append(
+                        Filter(
+                            field=resolved_dimension,
+                            op="eq" if len(values) == 1 else "in",
+                            value=values[0] if len(values) == 1 else values,
+                        )
+                    )
 
         if invalid_filter:
             continue
@@ -993,6 +1008,11 @@ def response_to_engine_plans(
             date_range=date_range,
             order=sort["direction"] if sort else "desc",
             sort_metric=metric_id(sort["metric"]) if sort else None,
+            comparison=(
+                Comparison(mode=analysis["comparison"])
+                if analysis.get("comparison")
+                else None
+            ),
             language=language,
         )
         try:

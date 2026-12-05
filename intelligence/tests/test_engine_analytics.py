@@ -321,6 +321,7 @@ def test_bot_does_not_count_all_tasks_as_emergency_tasks(engine):
 
 
 def test_follow_up_applies_exclusion_without_losing_metric(engine):
+    """An explicit exclusion keeps the metric and grouping and drops one value."""
     first = engine.ask(question="عدد المهام حسب الفرع", user_key="follow-up-test")
     assert first["answer"]["metrics"]["tasks_count"] == 4
 
@@ -330,10 +331,18 @@ def test_follow_up_applies_exclusion_without_losing_metric(engine):
         conversation_id=first["conversation_id"],
     )
 
-    assert second["answer"]["planner_status"] == "unsupported"
-    assert second["answer"]["metrics"] == {}
-    assert second["answer"]["analyses"][0]["result"] is None
-    assert second["answer"]["unsupported_items"][0]["reason_code"] == "unsupported_capability"
+    answer = second["answer"]
+    assert answer["planner_status"] == "ready"
+    assert second["interpreter"]["provider"] == "local_followup_resolver"
+    assert second["interpreter"]["context_used"] is True
+    assert answer["metrics"]["tasks_count"] == 3
+    plan = answer["plan"]
+    assert plan["metrics"] == ["tasks_count"]
+    assert plan["group_by"] == ["branch"]
+    assert plan["filters"] == [
+        {"field": "branch", "op": "not_in", "value": ["الجيزة"]}
+    ]
+    assert {row["dimension"] for row in answer["series"]} == {"القاهرة", "الإسكندرية"}
 
 
 def test_prompt_injection_is_treated_as_data(engine):

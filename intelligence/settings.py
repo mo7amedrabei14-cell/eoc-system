@@ -52,6 +52,25 @@ def _llm_provider() -> str:
     return _env("INTELLIGENCE_LLM_PROVIDER") or _env("AI_PROVIDER")
 
 
+def groq_api_key() -> str:
+    """The key that may be used for Groq-backed capabilities (LLM and voice).
+
+    ``GROQ_API_KEY`` always wins. ``INTELLIGENCE_LLM_API_KEY`` is a *shared*
+    key name: when no provider is configured it is used for Gemini, so it must
+    only be treated as a Groq credential when the installation explicitly
+    selects Groq (for the LLM or for voice transcription). Keeping this rule in
+    one place is what makes the voice status and the voice client agree.
+    """
+    explicit = _env("GROQ_API_KEY")
+    if explicit:
+        return explicit
+    provider = (_llm_provider() or "").strip().lower()
+    voice_provider = _env("INTELLIGENCE_VOICE_TRANSCRIPTION_PROVIDER").strip().lower()
+    if provider == "groq" or voice_provider == "groq":
+        return _env("INTELLIGENCE_LLM_API_KEY")
+    return ""
+
+
 def _llm_model() -> str:
     explicit = _env("INTELLIGENCE_LLM_MODEL")
     if explicit:
@@ -113,7 +132,7 @@ class EngineSettings:
     voice_transcription_provider: str = field(
         default_factory=lambda: (
             _env("INTELLIGENCE_VOICE_TRANSCRIPTION_PROVIDER")
-            or ("groq" if _env("GROQ_API_KEY") else "disabled")
+            or ("groq" if groq_api_key() else "disabled")
         ).lower()
     )
     voice_transcription_model: str = field(
@@ -181,9 +200,7 @@ class EngineSettings:
     def voice_transcription_status(self) -> dict:
         """Public capability summary. Never includes the provider key."""
         provider = self.voice_transcription_provider or "disabled"
-        configured = provider == "groq" and bool(
-            _env("GROQ_API_KEY") or _env("INTELLIGENCE_LLM_API_KEY")
-        )
+        configured = provider == "groq" and bool(groq_api_key())
         return {
             "provider": provider,
             "model": self.voice_transcription_model if configured else "",

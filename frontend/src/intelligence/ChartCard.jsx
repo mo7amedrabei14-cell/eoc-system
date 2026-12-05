@@ -17,7 +17,7 @@ function formatNumber(value) {
  * taller. Both charts share this component so their geometry, scroll
  * behaviour, keyboard support and scrollbar styling cannot drift apart.
  */
-export default function ChartCard({ chart, activeValue, onSelect, onDrill, t, index = 0 }) {
+export default function ChartCard({ chart, activeValue, onDrill, t, index = 0 }) {
   const reduceMotion = useReducedMotion();
   const plotRef = useRef(null);
   // Remembers the plot's scroll offset at pointer-down so a scroll gesture never
@@ -129,22 +129,6 @@ export default function ChartCard({ chart, activeValue, onSelect, onDrill, t, in
                     />
                   </span>
                   <span className="intel-bar__value">{formatNumber(item.value)}</span>
-                </button>
-                <button
-                  type="button"
-                  className={`intel-bar-filter ${active ? 'is-active' : ''}`}
-                  aria-pressed={active}
-                  aria-label={`${t.filterAction}: ${item.dimension}`}
-                  title={`${t.filterAction}: ${item.dimension}`}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    const plot = event.currentTarget.closest('.intel-chart__plot');
-                    const moved = plot ? Math.abs(plot.scrollTop - scrollStart.current) : 0;
-                    if (event.detail > 0 && moved > 4) return;
-                    onSelect(chart.dimension, item.dimension);
-                  }}
-                >
-                  <IconFilter />
                 </button>
                 </div>
               );

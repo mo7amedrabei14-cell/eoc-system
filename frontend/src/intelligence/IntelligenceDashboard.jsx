@@ -64,6 +64,7 @@ const T = {
     metric: 'المؤشر',
     openFilters: 'اضغط الفئة لعرض سجلاتها، أو استخدم زر التصفية لإعادة بناء الرسم.',
     filterAction: 'تصفية الرسم حسب هذه الفئة',
+    applyFilter: 'تصفية اللوحة بهذه الفئة',
     clientTime: 'زمن الاستجابة',
     serverTime: 'زمن الاستعلام',
     interactionTimings: 'زمن فتح تفاصيل الرسم',
@@ -126,6 +127,7 @@ const T = {
     metric: 'Metric',
     openFilters: 'Select a category to see its records, or use the filter control to update the chart.',
     filterAction: 'Filter chart by this category',
+    applyFilter: 'Filter the dashboard by this category',
     clientTime: 'Response time',
     serverTime: 'Query time',
     interactionTimings: 'Chart detail open time',
@@ -705,7 +707,6 @@ export default function IntelligenceDashboard({ lang = 'ar', onEnterBot }) {
               index={chartIndex}
               t={t}
               activeValue={filters.find((filter) => filter.field === chart.dimension)?.value}
-              onSelect={toggleFilter}
               onDrill={openDrill}
             />
           ))}
@@ -760,6 +761,18 @@ export default function IntelligenceDashboard({ lang = 'ar', onEnterBot }) {
                     {(drill.start || drill.end) && <> · {drill.start || '…'} — {drill.end || '…'}</>}
                   </div>
                 </div>
+                {!drillLoading && drill.dimension && drill.value !== null && drill.value !== undefined && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => {
+                      toggleFilter(drill.dimension, drill.value);
+                      closeDrill();
+                    }}
+                  >
+                    {t.applyFilter}
+                  </button>
+                )}
                 {drillLoading && (
                   <button type="button" className="btn btn-ghost" onClick={closeDrill}>
                     {t.cancel}

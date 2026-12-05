@@ -64,8 +64,17 @@ class VoiceInputError(IntelligenceError):
     http_status = 422
 
 
-def _api_key() -> str:
-    return (os.getenv("GROQ_API_KEY") or os.getenv("INTELLIGENCE_LLM_API_KEY") or "").strip()
+def _api_key(settings=None) -> str:
+    """Resolve the same Groq credential the settings module reports.
+
+    ``INTELLIGENCE_LLM_API_KEY`` belongs to the LLM provider (Gemini by default
+    when no provider is set), so it is only a Groq key when Groq is explicitly
+    selected. Using the shared resolver prevents the UI from reporting voice as
+    available while this call would send the key to the wrong provider.
+    """
+    from intelligence.settings import groq_api_key
+
+    return groq_api_key() or (os.getenv("GROQ_API_KEY") or "").strip()
 
 
 def language_hint(language: str | None) -> str:
@@ -105,7 +114,7 @@ def transcribe(
             else "Speech-to-text is not configured on the server. Type your question or configure a provider."
         )
 
-    key = _api_key()
+    key = _api_key(settings)
     if not key:
         raise VoiceUnavailableError(
             "مفتاح مزوّد تحويل الكلام غير متاح."
