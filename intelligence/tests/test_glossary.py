@@ -134,24 +134,16 @@ def test_exact_november_emergency_query_uses_owner_approved_definition(engine, r
 
 
 def test_unapproved_emergency_mapping_is_not_auto_promoted(engine):
-    guessed = {
-        "id": "A1", "intent": "aggregate", "metrics": ["task_count"], "group_by": [],
-        "top_n": None, "rank_scope": [], "sort": None,
-        "include_requested_groups_without_data": False,
-        "filters": [{"dimension": "activity_classification", "operator": "in", "values": ["\u0637\u0627\u0631\u0626"]}],
-        "unresolved_concepts": [],
-    }
-    engine.interpreter = type("Planner", (), {
-        "key": "test-planner",
-        "interpret": lambda self, question, catalog, history=None: {
-            "schema_version": "1.0", "status": "ready", "analyses": [deepcopy(guessed)],
-            "clarifications": [], "unsupported_items": [],
-        },
-    })()
+    """A term without an approved definition is never turned into a filter.
+
+    The analyzer reads the catalog and the published values; the glossary is the
+    only place a business definition is approved. Without one, the answer asks.
+    """
     answer = engine.ask(
-        question="\u0643\u0645 \u0639\u062f\u062f \u0627\u0644\u0645\u0647\u0627\u0645 \u0627\u0644\u0637\u0627\u0631\u0626\u0629 \u062e\u0644\u0627\u0644 \u0646\u0648\u0641\u0645\u0628\u0631 2026\u061f",
+        question="كم عدد المهام الطارئة خلال نوفمبر 2026؟",
         user_key="glossary-unapproved",
     )["answer"]
     assert answer["planner_status"] == "clarification_needed"
     assert answer["analyses"][0]["result"] is None
+    assert answer["metrics"] == {}
     assert "local_analytics.executed" not in answer["planner_diagnostics"]["trace"]

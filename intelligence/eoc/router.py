@@ -506,7 +506,7 @@ def owner_overview(principal: Principal = Depends(require(CAP_CONFIGURE))):
 
     return {
         "engine": engine_status["engine"],
-        "llm": engine_status.get("llm"),
+        "nlu": engine_status.get("nlu"),
         "settings": engine_status["settings"],
         "snapshot": snapshot,
         "last_run": engine_status.get("last_run"),

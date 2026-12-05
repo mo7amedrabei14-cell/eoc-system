@@ -7,7 +7,7 @@ import threading
 
 from intelligence.adapters.postgres_adapter import PostgresAdapter
 from intelligence.engine import IntelligenceEngine
-from intelligence.llm import HeuristicInterpreter
+from intelligence.nlu import DeterministicInterpreter, DistinctValueProvider
 from intelligence.registry import MetadataRegistry
 from intelligence.samples.host_two import mapping as m
 from intelligence.samples.host_two import schema
@@ -30,10 +30,20 @@ class HostTwoService:
         self.adapter = PostgresAdapter(dsn=dsn, namespace=self.namespace)
         self.repository = HostTwoRepository(self.adapter, namespace=self.namespace)
         self.repository.ensure_schema()
-        # No LLM in this demo host: the deterministic interpreter proves the core
-        # works with no model at all. A deployment may inject a provider instead.
-        self.interpreter = HeuristicInterpreter()
+        # No model in this host either: the deterministic interpreter reads the
+        # host's own registry, so the same engine serves a second deployment.
         self.registry = self._build_registry()
+        self.interpreter = DeterministicInterpreter(
+            registry=self.registry,
+            values=DistinctValueProvider(
+                adapter=self.adapter,
+                registry=self.registry,
+                repository=self.repository,
+                namespace=self.namespace,
+            ),
+            timezone=self.settings.timezone,
+            repository=self.repository,
+        )
         self.engine = IntelligenceEngine(
             adapter=self.adapter,
             registry=self.registry,

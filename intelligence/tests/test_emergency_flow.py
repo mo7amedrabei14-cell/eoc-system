@@ -16,7 +16,6 @@ Rows are chosen so a wrong mapping is visible:
 from __future__ import annotations
 
 from intelligence.eoc.sync import SyncService
-from intelligence.llm import HeuristicInterpreter
 from intelligence.status import Status
 from intelligence.tests.conftest import DictSource, HEADERS, make_engine, row
 
@@ -40,9 +39,8 @@ def _engine(adapter, repository, settings):
     assert SyncService(repository).run(
         DictSource(HEADERS, _rows()), trigger="test-emergency"
     ).ok
-    return make_engine(
-        adapter, repository, settings, interpreter=HeuristicInterpreter()
-    )
+    # No provider, no model: the same deterministic analyzer the product runs.
+    return make_engine(adapter, repository, settings)
 
 
 def _danger_answer(engine, user_key: str, conversation_id: str | None = None):

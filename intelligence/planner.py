@@ -36,22 +36,13 @@ DimensionId = SemanticId
 Intent = Literal["aggregate", "compare", "rank", "compare_and_rank"]
 Status = Literal["ready", "clarification_needed", "unsupported"]
 
-METRIC_TO_REGISTRY = {
-    "task_count": "tasks_count",
-    "participant_count": "participants_total",
-    "volunteer_count": "volunteers_total",
-    "non_volunteer_count": "non_volunteers_total",
-    "service_totals": "service_counts_total",
-}
-DIMENSION_TO_REGISTRY = {
-    "branch": "branch",
-    "activity_classification": "activity_category",
-    "activity_type": "activity_type",
-    "activity_details": "activity_detail",
-    "category": "service_category",
-    "event_type": "event_type",
-    "task_date": "date",
-}
+# The contract ids live in their own module so the analyzer and the contract can
+# never disagree about them. Re-exported here for existing importers.
+from intelligence.contract_ids import (  # noqa: E402
+    DIMENSION_TO_REGISTRY,
+    METRIC_TO_REGISTRY,
+)
+
 
 def _allowed_ids(context: Any, key: str, default: set[str]) -> set[str]:
     if isinstance(context, dict) and isinstance(context.get(key), (set, frozenset, list, tuple)):

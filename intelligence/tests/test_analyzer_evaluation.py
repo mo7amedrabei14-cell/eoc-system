@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 
-from intelligence.followup import resolve_followup
+from intelligence.nlu import resolve_followup_plan
 from intelligence.planner import validate_structured_plan
 from intelligence.status import Status
 
@@ -82,7 +82,9 @@ def test_evaluation_exclusion_keeps_metric_grouping_and_period(engine):
     plan = _grouped_plan(engine)
     catalog = _catalog(engine)
 
-    updated = resolve_followup("استبعد الجيزة", plan, catalog)
+    updated = resolve_followup_plan(
+        "استبعد الجيزة", plan, engine.registry, values=engine.interpreter.values
+    )
 
     assert updated is not None
     analysis = updated["analyses"][0]
@@ -99,7 +101,7 @@ def test_evaluation_exclusion_keeps_metric_grouping_and_period(engine):
 def test_evaluation_ranking_keeps_the_grouping_and_the_metric(engine):
     plan = _grouped_plan(engine)
 
-    updated = resolve_followup("أعلى 2", plan, _catalog(engine))
+    updated = resolve_followup_plan("أعلى 2", plan, engine.registry)
 
     assert updated is not None
     analysis = updated["analyses"][0]
@@ -118,7 +120,7 @@ def test_evaluation_date_change_keeps_metric_and_grouping(engine):
         {"dimension": "task_date", "operator": "between", "start": "2026-01-01", "end": "2026-01-31"}
     ]
 
-    updated = resolve_followup("بدلها لشهر أكتوبر 2026", plan, _catalog(engine))
+    updated = resolve_followup_plan("بدلها لشهر أكتوبر 2026", plan, engine.registry)
 
     assert updated is not None
     analysis = updated["analyses"][0]
@@ -133,7 +135,7 @@ def test_evaluation_date_change_keeps_metric_and_grouping(engine):
 def test_evaluation_comparison_stays_a_single_scope(engine):
     plan = _grouped_plan(engine)
 
-    updated = resolve_followup("قارنها بالفترة السابقة", plan, _catalog(engine))
+    updated = resolve_followup_plan("قارنها بالفترة السابقة", plan, engine.registry)
 
     # The sample plan is grouped, so a period comparison is not silently
     # invented for a partitioned result: the plan is left as it was.
@@ -143,7 +145,7 @@ def test_evaluation_comparison_stays_a_single_scope(engine):
 def test_evaluation_unsupported_followup_is_not_fabricated(engine):
     plan = _grouped_plan(engine)
 
-    assert resolve_followup("ما هو لون السماء اليوم؟", plan, _catalog(engine)) is None
+    assert resolve_followup_plan("ما هو لون السماء اليوم؟", plan, engine.registry) is None
 
 
 def test_evaluation_unapproved_dimension_is_refused(engine):
@@ -169,7 +171,10 @@ def test_evaluation_definition_missing_refuses_to_count_all_tasks(engine):
     assert answer["planner_status"] == "clarification_needed"
     assert answer["metrics"] == {}
     details = answer["clarification_details"][0]
-    assert details["selected_dimension"] == "activity_classification"
+    # The clarification names real catalog fields; the first is the default the
+    # user can accept or override by naming another field.
+    assert details["selected_dimension"] in details["available_dimensions"]
+    assert "activity_classification" in details["available_dimensions"]
 
     second = engine.ask(
         question="تصنيف النشاط: صحة",

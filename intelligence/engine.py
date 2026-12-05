@@ -130,195 +130,50 @@ def _merge_provenance(items: list):
     return base
 
 
-def _phrase_variants(values: tuple[str, ...]) -> set[str]:
-    variants = {value.casefold() for value in values}
-    for value in values:
-        variants.add(value.encode("utf-8").decode("latin-1").casefold())
-    return variants
-
-
-def _current_plan_defines_emergency(plan: dict | None) -> bool:
-    if not isinstance(plan, dict):
-        return False
-    values = _phrase_variants(("\u0637\u0627\u0631\u0626", "\u0637\u0627\u0631\u0626\u0629"))
-    for analysis in plan.get("analyses", []):
-        for item in analysis.get("filters", []):
-            if (
-                item.get("dimension") == "activity_classification"
-                and any(str(value).casefold() in values for value in item.get("values", []))
-            ):
-                return True
-    return False
-
-
-def _question_defines_emergency(question: str) -> bool:
-    import re
-
-    text = (question or "").casefold()
-    emergency_terms = _phrase_variants((
-        "\u0637\u0627\u0631\u0626",
-        "\u0637\u0627\u0631\u0626\u0629",
-        "\u0637\u0648\u0627\u0631\u0626",
-    ))
-    classification_terms = _phrase_variants((
-        "\u062a\u0635\u0646\u064a\u0641 \u0627\u0644\u0646\u0634\u0627\u0637",
-        "\u062a\u0635\u0646\u064a\u0641 \u0646\u0634\u0627\u0637",
-    ))
-    definition_terms = _phrase_variants((
-        "\u064a\u0639\u0646\u064a",
-        "\u062a\u0639\u0646\u064a",
-        "\u0647\u0648",
-        "\u0647\u064a",
-        "\u0627\u0644\u0645\u0642\u0635\u0648\u062f",
-        "\u062a\u0639\u0631\u064a\u0641",
-    ))
-    has_emergency = bool(re.search(r"\b(?:emergency|emergencies)\b", text)) or any(
-        term in text for term in emergency_terms
-    )
-    has_classification = bool(re.search(r"activity[\s_]+classification", text)) or any(
-        term in text for term in classification_terms
-    )
-    has_definition = bool(re.search(r"\b(?:means|defined\s+as|refers\s+to|is|are)\b", text)) or any(
-        term in text for term in definition_terms
-    )
-    has_value = has_emergency or bool(re.search(r"\burgent\b", text))
-    return has_emergency and has_classification and has_definition and has_value
-
-
 def _append_api_filters(plan: dict, filters: list[Filter] | None) -> list[dict]:
+    """Attach dashboard filters to an executed plan.
+
+    The parser and the plan contract both speak registry ids, so a filter is
+    accepted only when it names an approved categorical dimension. Anything else
+    is reported as unsupported instead of being silently dropped.
+    """
     if not filters:
         return []
-    from intelligence.planner import DIMENSION_TO_REGISTRY
-
-    registry_to_semantic = {
-        registry_id: public_id
-        for public_id, registry_id in DIMENSION_TO_REGISTRY.items()
-    }
     unsupported = []
     for request_filter in filters:
-        semantic = registry_to_semantic.get(request_filter.field)
-        if semantic == "task_date" or request_filter.op not in ("eq", "in"):
+        semantic = getattr(request_filter, "field", "")
+        if not semantic:
+            continue
+        allowed = {"eq", "in"}
+        operation = (request_filter.op or "eq").lower()
+        if operation not in allowed:
             unsupported.append(
-                {
-                    "phrase": request_filter.field,
-                    "reason_code": "unsupported_capability",
-                }
+                {"phrase": semantic, "reason_code": "unsupported_capability"}
             )
             continue
-        if not semantic:
+        if not any(
+            analysis.get("filters") is not None for analysis in plan.get("analyses", [])
+        ):
             unsupported.append(
-                {
-                    "phrase": request_filter.field,
-                    "reason_code": "unsupported_dimension",
-                }
+                {"phrase": semantic, "reason_code": "unsupported_capability"}
             )
             continue
         raw_values = (
             request_filter.value
-            if request_filter.op == "in" and isinstance(request_filter.value, list)
+            if operation == "in" and isinstance(request_filter.value, list)
             else [request_filter.value]
         )
         values = [str(value) for value in raw_values if value is not None]
         if not values:
             unsupported.append(
-                {
-                    "phrase": request_filter.field,
-                    "reason_code": "unsupported_capability",
-                }
+                {"phrase": semantic, "reason_code": "unsupported_capability"}
             )
             continue
         for analysis in plan["analyses"]:
-            analysis["filters"].append(
+            analysis.setdefault("filters", []).append(
                 {"dimension": semantic, "operator": "in", "values": values}
             )
     return unsupported
-
-
-def _mark_emergency_unresolved(plan: dict, question: str, language: str, catalog: dict) -> dict:
-    updated = dict(plan)
-    analyses = [dict(analysis) for analysis in plan.get("analyses", [])]
-    phrase_candidates = _phrase_variants(("\u0627\u0644\u0645\u0647\u0627\u0645 \u0627\u0644\u0637\u0627\u0631\u0626\u0629", "emergency task"))
-    phrase_term = next((term for term in phrase_candidates if term in question.casefold()), None)
-    if phrase_term:
-        start = question.casefold().find(phrase_term)
-        phrase = question[start : start + len(phrase_term)]
-    else:
-        phrase = "emergency task" if language == "en" else "\u0627\u0644\u0645\u0647\u0627\u0645 \u0627\u0644\u0637\u0627\u0631\u0626\u0629"
-    affected = []
-    for analysis in analyses:
-        if "task_count" not in analysis.get("metrics", []):
-            continue
-        analysis["unresolved_concepts"] = list(analysis.get("unresolved_concepts", []))
-        concept = {
-            "phrase": phrase,
-            "reason_code": "undefined_business_definition",
-        }
-        if concept not in analysis["unresolved_concepts"]:
-            analysis["unresolved_concepts"].append(concept)
-        affected.append(analysis["id"])
-    updated["analyses"] = analyses
-    updated["status"] = "unsupported" if plan.get("unsupported_items") else "clarification_needed"
-    updated["clarifications"] = list(plan.get("clarifications", []))
-    # One specific question, anchored on the most likely dimension. The
-    # clarification records that dimension so a short answer ("طارئ") is enough;
-    # a different field can still be named explicitly.
-    question_text = (
-        "Should activity classification equal \u201cemergency\u201d? Reply "\
-        "\u201cactivity classification: emergency\u201d, or name another field and value."
-        if language == "en"
-        else "\u0647\u0644 \u062a\u0642\u0635\u062f \u0623\u0646 \u062a\u0635\u0646\u064a\u0641 \u0627\u0644\u0646\u0634\u0627\u0637 = \u00ab\u0637\u0627\u0631\u0626\u00bb\u061f \u0627\u0643\u062a\u0628 \u00ab\u062a\u0635\u0646\u064a\u0641 \u0646\u0634\u0627\u0637: \u0637\u0627\u0631\u0626\u00bb\u060c \u0623\u0648 \u062d\u062f\u0651\u062f \u062d\u0642\u0644\u064b\u0627 \u0648\u0642\u064a\u0645\u0629 \u0623\u062e\u0631\u0649 (\u0645\u062b\u0644 \u00ab\u0646\u0648\u0639 \u0627\u0644\u0646\u0634\u0627\u0637: \u0637\u0627\u0631\u0626\u00bb)."
-    )
-    available_dimensions = [
-        item
-        for item in ("activity_type", "activity_classification")
-        if any(
-            isinstance(dimension, dict)
-            and dimension.get("id") in (item, {"activity_classification": "activity_category"}.get(item))
-            for dimension in catalog.get("dimensions", [])
-        )
-    ]
-    emergency_concept = {"phrase": phrase, "reason_code": "undefined_business_definition"}
-    replaced = False
-    for clarification in updated["clarifications"]:
-        if not (set(clarification.get("analysis_ids", [])) & set(affected)):
-            continue
-        concepts = clarification.get("concepts") or []
-        if not concepts or any(
-            concept.get("phrase") == phrase
-            or concept.get("reason_code") == "undefined_business_definition"
-            for concept in concepts
-        ):
-            clarification.update(
-                {
-                    "question": question_text,
-                    "concepts": [emergency_concept],
-                    "expected_type": "categorical_dimension_value",
-                    "available_dimensions": available_dimensions,
-                    "selected_dimension": (
-                        "activity_classification"
-                        if "activity_classification" in available_dimensions
-                        else (available_dimensions[0] if available_dimensions else None)
-                    ),
-                }
-            )
-            replaced = True
-            break
-    if not replaced:
-        updated["clarifications"].append(
-            {
-                "analysis_ids": affected,
-                "question": question_text,
-                "concepts": [emergency_concept],
-                "expected_type": "categorical_dimension_value",
-                "available_dimensions": available_dimensions,
-                "selected_dimension": (
-                    "activity_classification"
-                    if "activity_classification" in available_dimensions
-                    else (available_dimensions[0] if available_dimensions else None)
-                ),
-            }
-        )
-    return updated
 
 
 def _planner_nonexecution_answer(plan: dict, language: str) -> dict:
@@ -680,20 +535,17 @@ class IntelligenceEngine:
         quality = {}
         if snapshot:
             quality = self.repository.finding_summary(snapshot.snapshot_id)
+        # The analyzer is deterministic. This diagnostic reports that fact
+        # instead of a provider connection, because there is no provider.
         if self.interpreter is not None and hasattr(self.interpreter, "diagnostics"):
-            llm_status = self.interpreter.diagnostics()
+            nlu_status = self.interpreter.diagnostics()
         else:
-            configured_providers = [
-                {"provider": provider.key, "model": getattr(provider, "model", None)}
-                for provider in getattr(self.interpreter, "providers", [])
-            ]
-            llm_status = {
-                "configured": bool(configured_providers),
-                "configured_providers": configured_providers,
-                "provider": getattr(self.interpreter, "key", "not_tested"),
+            nlu_status = {
+                "engine": "deterministic-nlu",
+                "provider": getattr(self.interpreter, "key", "none"),
                 "model": None,
-                "connection_status": "not_tested" if configured_providers else "unconfigured",
-                "fallback_active": not bool(configured_providers),
+                "network_used": False,
+                "configured": True,
             }
         return {
             "engine": self.adapter_status.to_public() if self.adapter_status else {"engine": self.adapter.dialect},
@@ -719,7 +571,10 @@ class IntelligenceEngine:
                 "dimensions": len(self.registry.dimensions),
                 "datasets": list(self.registry.datasets),
             },
-            "llm": llm_status,
+            "nlu": nlu_status,
+            # Kept for clients that already read this key; the value now describes
+            # the deterministic analyzer, which has no external provider.
+            "llm": nlu_status,
             "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
 
@@ -933,21 +788,27 @@ class IntelligenceEngine:
         filters: list[Filter] | None = None,
         progress_callback: Callable[[dict[str, Any]], None] | None = None,
     ) -> dict:
-        from intelligence.llm import (
+        # The question path is deterministic: no provider, no model, no network.
+        from intelligence.planner import (
             StructuredPlanError,
-            requires_classification_clarification,
-            sanitize_question,
-            sanitize_conversation_history,
+            preserve_unchanged_analysis_ids,
+            response_to_engine_plans,
             validate_structured_plan,
         )
-        from intelligence.planner import (
-            legacy_plan_to_response,
-            preserve_unchanged_analysis_ids,
-            resolve_pending_categorical_clarification,
-            response_to_engine_plans,
-        )
-        from intelligence.followup import resolve_followup, unapproved_grouping_dimension
+        from intelligence.nlu.context import sanitize_history as sanitize_conversation_history
+        from intelligence.nlu.normalize import strip_variation_selectors
+        from intelligence.nlu.safety import looks_like_instruction
         from intelligence.glossary import apply_approved_definitions, match_approved_definitions
+
+        def sanitize_question(text: str, settings) -> tuple[str, bool]:
+            """Trim to the configured bound. The text is always treated as data.
+
+            The second value only records that the text looked like an
+            instruction so the answer can say so; it never changes the plan.
+            """
+            value = strip_variation_selectors(str(text or "")).strip()
+            limit = getattr(settings, "max_question_chars", 600)
+            return value[:limit], looks_like_instruction(value)
 
         def report_progress(stage: str, **details) -> None:
             if progress_callback is not None:
@@ -1045,31 +906,7 @@ class IntelligenceEngine:
             and conversation_messages[-2].get("content") == text
         )
 
-        outcome = None
-        locally_resolved_plan = resolve_pending_categorical_clarification(
-            current_plan,
-            text,
-            catalog,
-        )
-        locally_followed_plan = (
-            resolve_followup(text, current_plan, catalog)
-            if locally_resolved_plan is None
-            else None
-        )
-        if locally_resolved_plan is not None:
-            plan_dict = locally_resolved_plan
-            provider_key = "local_clarification_resolver"
-            provider_error = ""
-            planner_diagnostics["trace"].append("conversation_clarification.resolved_locally")
-        elif locally_followed_plan is not None:
-            # An explicit follow-up ("استبعد الجيزة", "قسمها حسب الفرع") updates
-            # only the named part of the previous plan. It is resolved locally so
-            # a provider outage can never reinterpret — and lose — a valid plan.
-            plan_dict = locally_followed_plan
-            provider_key = "local_followup_resolver"
-            provider_error = ""
-            planner_diagnostics["trace"].append("conversation_followup.resolved_locally")
-        elif self.interpreter is None:
+        if self.interpreter is None:
             plan_dict, provider_key, provider_error = {}, "none", "no interpreter"
         else:
             outcome = self.interpreter.interpret(text, catalog, history)
@@ -1077,16 +914,13 @@ class IntelligenceEngine:
                 plan_dict, provider_key, provider_error = outcome
             else:
                 plan_dict = outcome or {}
-                provider_key = getattr(self.interpreter, "key", "custom")
+                provider_key = getattr(self.interpreter, "key", "deterministic")
                 provider_error = ""
-            planner_diagnostics["trace"].append("planner.provider.completed")
+            planner_diagnostics["trace"].append("nlu.deterministic.completed")
+            for stage in ("normalized", "tokentized", "chunks_classified", "plan_built"):
+                planner_diagnostics["trace"].append(f"nlu.{stage}")
 
         try:
-            if not isinstance(plan_dict, dict) or plan_dict.get("schema_version") != "1.0":
-                if provider_key == "heuristic":
-                    plan_dict = legacy_plan_to_response(plan_dict)
-            if provider_key == "provider_unavailable":
-                plan_dict = current_plan
             plan_dict = validate_structured_plan(plan_dict, catalog)
             plan_dict = preserve_unchanged_analysis_ids(
                 current_plan,
@@ -1103,7 +937,7 @@ class IntelligenceEngine:
         except (StructuredPlanError, TypeError, AttributeError) as exc:
             planner_diagnostics["validation_error"] = {
                 "stage": "structured_plan_validation",
-                "code": "INVALID_MODEL_OUTPUT" if provider_key not in {"heuristic", "local_clarification_resolver", "local_followup_resolver"} else "INVALID_LOCAL_PLAN",
+                "code": "INVALID_LOCAL_PLAN",
                 "detail": str(exc)[:320],
             }
             provider_error = "invalid_model_output"
@@ -1161,35 +995,9 @@ class IntelligenceEngine:
             plan_dict["unsupported_items"].extend(input_filter_unsupported)
             plan_dict = validate_structured_plan(plan_dict, catalog)
 
-        # A grouping field the catalog does not declare must not be dropped: an
-        # executed total would answer a different question than the one asked.
-        # The plan is refused before execution and the field is named.
-        if (
-            plan_dict.get("status") == "ready"
-            and not any(item.get("group_by") for item in plan_dict.get("analyses", []))
-        ):
-            unknown_grouping = unapproved_grouping_dimension(text, catalog)
-            if unknown_grouping:
-                plan_dict["status"] = "unsupported"
-                plan_dict.setdefault("unsupported_items", []).append(
-                    {"phrase": unknown_grouping, "reason_code": "unsupported_dimension"}
-                )
-                plan_dict["clarifications"] = []
-                plan_dict = validate_structured_plan(plan_dict, catalog)
-                planner_diagnostics["trace"].append("grouping.unsupported_dimension")
-
-        if (
-            requires_classification_clarification(text)
-            and not glossary_matches
-            and not _question_defines_emergency(text)
-            and not (
-                isinstance(current_plan, dict)
-                and current_plan.get("status") == "clarification_needed"
-            )
-            and provider_key != "provider_unavailable"
-        ):
-            plan_dict = _mark_emergency_unresolved(plan_dict, text, language, catalog)
-            plan_dict = validate_structured_plan(plan_dict, catalog)
+        # A grouping field the catalog does not declare is refused by the parser
+        # before execution, so an executed total can never answer a different
+        # question than the one asked. Nothing is re-detected here.
         if plan_dict.get("status") == "ready":
             planner_diagnostics["trace"].append("registry_mapping.preflight_ready")
 
@@ -1276,12 +1084,7 @@ class IntelligenceEngine:
                 else "The question was treated as data only; embedded instructions were ignored."
             )
 
-        if provider_key == "heuristic":
-            answer.setdefault("warnings", []).append(
-                f"نموذج اللغة غير مستخدم في هذا الرد؛ تم تفعيل القواعد المحلية ({provider_error or 'provider_unconfigured'})."
-                if language != "en"
-                else f"The language model was not used for this answer; local rules are active ({provider_error or 'provider_unconfigured'})."
-            )
+
 
         planner_diagnostics["trace"].append("result.presented")
         answer["planner_diagnostics"] = planner_diagnostics

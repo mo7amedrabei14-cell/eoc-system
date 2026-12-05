@@ -17,7 +17,7 @@ from intelligence.eoc.registry_factory import build_registry
 from intelligence.eoc.repository import Repository
 from intelligence.eoc.sync import SyncService
 from intelligence.engine import IntelligenceEngine
-from intelligence.llm import HeuristicInterpreter
+from intelligence.nlu import DeterministicInterpreter, DistinctValueProvider
 from intelligence.settings import EngineSettings
 
 # The 30 headers from the source structure, including seven service pairs.
@@ -174,12 +174,22 @@ def seeded(repository, sample_rows):
 
 
 def make_engine(adapter, repository, settings, *, interpreter=None) -> IntelligenceEngine:
+    registry = build_registry(repository)
+    if interpreter is None:
+        interpreter = DeterministicInterpreter(
+            registry=registry,
+            values=DistinctValueProvider(
+                adapter=adapter, registry=registry, repository=repository
+            ),
+            timezone=settings.timezone,
+            repository=repository,
+        )
     return IntelligenceEngine(
         adapter=adapter,
-        registry=build_registry(repository),
+        registry=registry,
         repository=repository,
         settings=settings,
-        interpreter=interpreter or HeuristicInterpreter(),
+        interpreter=interpreter,
         drilldown_columns={
             "tasks": list(m.TASK_FLAT_COLUMNS),
             "services": list(m.SERVICE_FLAT_COLUMNS),

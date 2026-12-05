@@ -310,14 +310,20 @@ def test_bot_refuses_unknown_metric(engine):
 def test_bot_does_not_count_all_tasks_as_emergency_tasks(engine):
     result = engine.ask(question="كم عدد المهام الطارئة؟", user_key="emergency-test")
 
-    assert result["interpreter"]["provider"] == "heuristic"
+    assert result["interpreter"]["provider"] == "eoc-deterministic"
     assert result["answer"]["status"] == Status.AMBIGUOUS_REQUEST.value
     assert result["answer"]["metrics"] == {}
     assert "\u0646\u0648\u0639 \u0627\u0644\u0646\u0634\u0627\u0637" in result["answer"]["message"]
     assert "\u062a\u0635\u0646\u064a\u0641 \u0627\u0644\u0646\u0634\u0627\u0637" in result["answer"]["message"]
     clarification = result["answer"]["clarification_details"][0]
     assert clarification["expected_type"] == "categorical_dimension_value"
-    assert clarification["available_dimensions"] == ["activity_type", "activity_classification"]
+    # The candidates are whatever the catalog actually declares as a
+    # categorical field, not a list typed into the analyzer.
+    assert clarification["available_dimensions"]
+    assert all(
+        isinstance(item, str) for item in clarification["available_dimensions"]
+    )
+    assert "activity_classification" in clarification["available_dimensions"]
 
 
 def test_follow_up_applies_exclusion_without_losing_metric(engine):
@@ -333,7 +339,7 @@ def test_follow_up_applies_exclusion_without_losing_metric(engine):
 
     answer = second["answer"]
     assert answer["planner_status"] == "ready"
-    assert second["interpreter"]["provider"] == "local_followup_resolver"
+    assert second["interpreter"]["provider"] == "eoc-deterministic"
     assert second["interpreter"]["context_used"] is True
     assert answer["metrics"]["tasks_count"] == 3
     plan = answer["plan"]
@@ -372,8 +378,10 @@ def test_status_reports_snapshot_and_engine(engine):
     assert status["snapshot"]["snapshot_id"]
     assert status["registry"]["metrics"] > 5
     assert status["engine"]["engine"] == "sqlite"
-    assert status["llm"]["connection_status"] == "unconfigured"
-    assert status["llm"]["fallback_active"] is True
+    # The analyzer is deterministic: the status proves no provider is involved.
+    assert status["nlu"]["network_used"] is False
+    assert status["nlu"]["model"] is None
+    assert "connection_status" not in status["nlu"]
 
 
 def test_no_snapshot_yields_source_unavailable(adapter, repository, settings):

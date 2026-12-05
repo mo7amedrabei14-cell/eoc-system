@@ -145,10 +145,11 @@ def test_owner_can_reach_configuration(app, owners):
     client = client_for(app, owners["owner"])
     overview = client.get("/api/intelligence/owner/overview")
     assert overview.status_code == 200
-    llm = overview.json()["llm"]
-    assert llm["connection_status"] == "unconfigured"
-    assert llm["fallback_active"] is True
-    assert "model" in llm
+    nlu = overview.json()["nlu"]
+    # There is no provider to configure: the analyzer is local and offline.
+    assert nlu["network_used"] is False
+    assert nlu["offline_capable"] is True
+    assert nlu["model"] is None
     assert client.get("/api/intelligence/owner/history").status_code == 200
     assert client.get("/api/intelligence/owner/quality").status_code == 200
     assert client.get("/api/intelligence/owner/metrics").status_code == 200

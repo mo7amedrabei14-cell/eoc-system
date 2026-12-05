@@ -19,7 +19,7 @@ from intelligence.eoc.host import EOCHostAdapter
 from intelligence.eoc.registry_factory import build_registry
 from intelligence.eoc.repository import Repository
 from intelligence.eoc.sync import SyncOutcome, SyncService
-from intelligence.llm import build_interpreter
+from intelligence.nlu import DeterministicInterpreter, DistinctValueProvider
 from intelligence.secrets import decrypt_secret
 from intelligence.settings import get_settings
 
@@ -43,7 +43,9 @@ class IntelligenceService:
             settings={"namespace": self.settings.namespace, "timezone": self.settings.timezone},
         )
         self.sync_service = SyncService(self.repository)
-        self.interpreter = build_interpreter(self.settings)
+        # The analyzer is deterministic: it is built together with the registry
+        # it reads, so its semantic catalog always matches the approved metadata.
+        self.interpreter = None
         self._engine: IntelligenceEngine | None = None
 
     # ── engine ──
@@ -55,6 +57,18 @@ class IntelligenceService:
 
     def _build_engine(self) -> IntelligenceEngine:
         registry = build_registry(self.repository)
+        values = DistinctValueProvider(
+            adapter=self.adapter,
+            registry=registry,
+            repository=self.repository,
+            namespace=self.settings.namespace,
+        )
+        self.interpreter = DeterministicInterpreter(
+            registry=registry,
+            values=values,
+            timezone=self.settings.timezone,
+            repository=self.repository,
+        )
         return IntelligenceEngine(
             adapter=self.adapter,
             registry=registry,
