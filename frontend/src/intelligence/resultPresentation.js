@@ -61,6 +61,30 @@ export function groupSeries(series) {
   return groups;
 }
 
+/**
+ * Metric values that may be shown as KPI tiles.
+ *
+ * Two registry ids can carry the same human label (for example `task_count`
+ * and `tasks_count`); rendering both produced two identical tiles for one
+ * figure. Tiles are therefore de-duplicated by their *displayed* label and
+ * value, and `records_total` stays out of the KPI row.
+ */
+export function displayMetrics(result, labelFor = (key) => key) {
+  const metrics = result && typeof result.metrics === 'object' ? result.metrics : {};
+  const entries = Object.entries(metrics)
+    .filter(([key, value]) => key !== 'records_total' && value !== null && value !== undefined && Number.isFinite(Number(value)))
+    .map(([key, value]) => ({ key, value: Number(value), label: labelFor(key) }));
+  const seen = new Set();
+  const unique = [];
+  for (const entry of entries) {
+    const signature = `${entry.label}\u0000${entry.value}`;
+    if (seen.has(signature)) continue;
+    seen.add(signature);
+    unique.push(entry);
+  }
+  return unique;
+}
+
 export function toTsv(rows) {
   if (!Array.isArray(rows) || rows.length === 0) return '';
   const columns = [...new Set(rows.flatMap((row) => Object.keys(row || {})))];

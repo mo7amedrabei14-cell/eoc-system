@@ -1,8 +1,8 @@
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import './intelligence.css';
 import IntelligenceDashboard from './IntelligenceDashboard';
-import AskStudio from './AskStudio';
 import OwnerPanel from './OwnerPanel';
 import { IconSpark, IconGauge, IconChat, IconSliders } from './intelIcons';
 import { SPRING_SNAP, TAB_PAGE } from '../motion/tokens';
@@ -13,7 +13,7 @@ const T = {
     title: 'الذكاء التحليلي',
     subtitle: 'مؤشرات محسوبة من النسخة المنشورة — بلا أرقام مُخمّنة.',
     dashboard: 'لوحة المؤشرات',
-    bot: 'وضع المحادثة',
+    bot: 'مساحة التحليل',
     settings: 'الإعدادات',
   },
   en: {
@@ -21,7 +21,7 @@ const T = {
     title: 'Intelligence',
     subtitle: 'Metrics computed from the published snapshot — no invented figures.',
     dashboard: 'Dashboard',
-    bot: 'Bot Mode',
+    bot: 'Analysis Studio',
     settings: 'Settings',
   },
 };
@@ -36,6 +36,11 @@ export default function IntelligencePage({ lang = 'ar', isOwner = false }) {
   const t = T[lang === 'en' ? 'en' : 'ar'];
   const [tab, setTab] = useState('dashboard');
   const tabRefs = useRef({});
+  const navigate = useNavigate();
+
+  // The studio is its own full-screen route: leaving the dashboard shell is a
+  // real navigation, not a tab swap. Browser Back returns here.
+  const openStudio = useCallback(() => navigate('/studio'), [navigate]);
 
   const tabs = [
     { id: 'dashboard', label: t.dashboard },
@@ -54,6 +59,10 @@ export default function IntelligencePage({ lang = 'ar', isOwner = false }) {
     if (next === null) return;
     event.preventDefault();
     const id = tabs[next].id;
+    if (id === 'bot') {
+      openStudio();
+      return;
+    }
     setTab(id);
     tabRefs.current[id]?.focus();
   };
@@ -88,7 +97,7 @@ export default function IntelligencePage({ lang = 'ar', isOwner = false }) {
                 aria-controls={`intel-panel-${item.id}`}
                 tabIndex={selected ? 0 : -1}
                 className={`intel-tab ${selected ? 'is-active' : ''}`}
-                onClick={() => setTab(item.id)}
+                onClick={() => (item.id === 'bot' ? openStudio() : setTab(item.id))}
                 onKeyDown={(event) => onTabKeyDown(event, index)}
               >
                 <span className="intel-tab__icon" aria-hidden="true">
@@ -112,25 +121,19 @@ export default function IntelligencePage({ lang = 'ar', isOwner = false }) {
       {/* Enter-only transition: a keyed panel always mounts immediately, so a
           rapid tab/overlay switch can never leave an empty tab panel waiting
           for an exit animation that was interrupted. */}
-      {tab === 'bot' ? (
-        <div id="intel-panel-bot" role="tabpanel" aria-labelledby="intel-tab-bot">
-          <AskStudio lang={lang} onBack={() => setTab('dashboard')} />
-        </div>
-      ) : (
-        <motion.div
-          key={tab}
-          id={`intel-panel-${tab}`}
-          role="tabpanel"
-          aria-labelledby={`intel-tab-${tab}`}
-          initial={TAB_PAGE.initial}
-          animate={TAB_PAGE.animate}
-        >
-          {tab === 'dashboard' && (
-            <IntelligenceDashboard lang={lang} onEnterBot={() => setTab('bot')} />
-          )}
-          {tab === 'settings' && isOwner && <OwnerPanel lang={lang} />}
-        </motion.div>
-      )}
+      <motion.div
+        key={tab}
+        id={`intel-panel-${tab}`}
+        role="tabpanel"
+        aria-labelledby={`intel-tab-${tab}`}
+        initial={TAB_PAGE.initial}
+        animate={TAB_PAGE.animate}
+      >
+        {tab === 'dashboard' && (
+          <IntelligenceDashboard lang={lang} onEnterBot={openStudio} />
+        )}
+        {tab === 'settings' && isOwner && <OwnerPanel lang={lang} />}
+      </motion.div>
     </div>
   );
 }

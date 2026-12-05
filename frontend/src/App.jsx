@@ -10,6 +10,9 @@ import { AuthEntryTransitionProvider } from './motion/AuthEntryTransition';
 import { ENABLE_VISUAL_TRANSITIONS } from './motion/visualTransitions';
 
 const Dashboard = lazy(() => import('./Dashboard'));
+// Full-screen analysis studio: a sibling route, so the dashboard shell is not
+// mounted around it at all.
+const StudioRoute = lazy(() => import('./intelligence/studio/StudioRoute'));
 
 // ⛑️ حبة العمل العامة — مركّبة على مستوى التطبيق كله (تشمل شاشة الدخول وأي صفحة)
 installWorkingAuto();
@@ -187,6 +190,7 @@ function App() {
               {/* Keep the original routes and React lifecycle; no keyed route wrappers. */}
               <Route path="/" element={<Login />} />
               <Route path="/dashboard" element={<Dashboard />} />
+              <Route path="/studio" element={<StudioRoute />} />
               <Route path="*" element={<Navigate to="/" />} />
             </Routes>
           </Suspense>

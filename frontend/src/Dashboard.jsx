@@ -1996,7 +1996,19 @@ export default function Dashboard() {
 
   // 💡 2. نحدد الشاشة الافتراضية بناءً على الرتبة فوراً بثبات
   const initialRoleFlags = getRoleFlags(initialAuthRef.current?.user);
-  const [activeTab, setActiveTab] = useState(() => getDefaultTab(initialAuthRef.current?.user));
+  const [activeTab, setActiveTab] = useState(() => {
+    // Returning from the full-screen studio reopens the module the user left.
+    try {
+      if (sessionStorage.getItem('eoc_return_to_intel') === '1') {
+        sessionStorage.removeItem('eoc_return_to_intel');
+        const flags = getRoleFlags(initialAuthRef.current?.user);
+        if (flags.isOwner || flags.isSupervisor) return 'intelligence';
+      }
+    } catch {
+      // Storage blocked: fall through to the role default.
+    }
+    return getDefaultTab(initialAuthRef.current?.user);
+  });
   useLayoutEffect(() => setSidebarOpen(true), []);
 
   const [customAlert, setCustomAlert] = useState(null);

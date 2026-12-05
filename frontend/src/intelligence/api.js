@@ -52,7 +52,7 @@ async function request(path, { method = 'GET', body, signal } = {}) {
   return payload;
 }
 
-async function askStream(payload, onProgress) {
+async function askStream(payload, onProgress, { signal } = {}) {
   const headers = {
     Accept: 'text/event-stream',
     'Content-Type': 'application/json',
@@ -63,6 +63,7 @@ async function askStream(payload, onProgress) {
     method: 'POST',
     headers,
     body: JSON.stringify(payload),
+    signal,
   });
   if (!response.ok) {
     const text = await response.text();
