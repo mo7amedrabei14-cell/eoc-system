@@ -38,6 +38,7 @@ OWNER_ROUTES = (
     ("post", "/api/intelligence/owner/tabs", None),
     ("post", "/api/intelligence/owner/metrics/tasks_count", {"enabled": True}),
     ("post", "/api/intelligence/owner/approved-objects", {"objects": []}),
+    ("get", "/api/intelligence/owner/fields", None),
 )
 
 # The secrets of this matrix: who may do what.
@@ -55,14 +56,16 @@ def service(tmp_path, monkeypatch):
 
     get_settings(refresh=True)
     instance = IntelligenceService(adapter_preference="sqlite")
+    # One undeclared column, so the governance endpoints always have a real
+    # discovered field to review (it starts as ``pending``, never approved).
+    headers = [*HEADERS, "منطقة التنفيذ", "عدد الساعات"]
+    rows = [
+        [*row("T-001", "2026-01-05", "القاهرة", services=[("أسر", 10)]), "شمال", "3"],
+        [*row("T-002", "2026-01-12", "الجيزة", services=[("أسر", 7)]), "جنوب", "4"],
+        [*row("T-003", "2026-01-19", "القاهرة", services=[("أسر", 4)]), "شمال", "5"],
+    ]
     SyncService(instance.repository).run(
-        DictSource(
-            HEADERS,
-            [
-                row("T-001", "2026-01-05", "القاهرة", services=[("أسر", 10)]),
-                row("T-002", "2026-01-12", "الجيزة", services=[("أسر", 7)]),
-            ],
-        ),
+        DictSource(headers, rows),
         trigger="test",
     )
     yield instance
@@ -152,3 +155,77 @@ def test_scheduler_requires_the_secret_header(app):
     assert client.post(
         "/api/intelligence/scheduler/run", headers={"x-intelligence-scheduler": "wrong"}
     ).status_code == 403
+
+
+# ── semantic field governance (Owner only) ──────────────────────────────────
+def _first_field_id(app) -> str:
+    """The discovered categorical column (a numeric one may not be a dimension)."""
+
+    client = _client(app, "OWNER")
+    fields = client.get("/api/intelligence/owner/fields").json()["fields"]
+    assert fields, "the seeded installation has discovered fields"
+    categorical = [item for item in fields if item["kind"] == "categorical"]
+    assert categorical, "the seed includes a categorical extra column"
+    return categorical[0]["field_id"]
+
+
+@pytest.mark.parametrize("role", ("MANAGER", "SUPERVISOR"))
+def test_only_owner_may_change_a_field_decision(app, role):
+    field_id = _first_field_id(app)
+    response = _client(app, role).patch(
+        f"/api/intelligence/owner/fields/{field_id}",
+        json={"status": "approved", "role": "dimension"},
+    )
+    assert response.status_code == 403
+    # Nothing changed on the server.
+    owner = _client(app, "OWNER").get("/api/intelligence/owner/fields").json()
+    target = next(item for item in owner["fields"] if item["field_id"] == field_id)
+    assert target["status"] != "approved" or target["reviewed_by"] != "10"
+
+
+def test_owner_can_approve_a_discovered_field(app):
+    client = _client(app, "OWNER")
+    field_id = _first_field_id(app)
+    response = client.patch(
+        f"/api/intelligence/owner/fields/{field_id}",
+        json={
+            "status": "approved",
+            "role": "dimension",
+            "label_ar": "منطقة التنفيذ",
+            "label_en": "Implementation area",
+            "aliases": ["المنطقة"],
+        },
+    )
+    assert response.status_code == 200, response.text
+    stored = response.json()["field"]
+    assert stored["status"] == "approved"
+    assert stored["reviewed_by"] == "10"
+    assert stored["label_en"] == "Implementation area"
+
+
+def test_owner_cannot_approve_a_metric_without_an_aggregation(app):
+    client = _client(app, "OWNER")
+    # A numeric or identifier column exists in the full source; if the seeded
+    # snapshot has none, the rule is still enforced by the endpoint contract.
+    fields = client.get("/api/intelligence/owner/fields").json()["fields"]
+    candidate = next((item for item in fields if item["kind"] in ("numeric", "identifier")), None)
+    if candidate is None:
+        pytest.skip("the minimal seed has no numeric/identifier column")
+    response = client.patch(
+        f"/api/intelligence/owner/fields/{candidate['field_id']}",
+        json={"status": "approved", "role": "metric", "aggregation": ""},
+    )
+    assert response.status_code == 422
+
+
+def test_unknown_field_and_invalid_status_are_refused(app):
+    client = _client(app, "OWNER")
+    assert client.patch(
+        "/api/intelligence/owner/fields/src_does_not_exist",
+        json={"status": "approved", "role": "dimension"},
+    ).status_code == 404
+    field_id = _first_field_id(app)
+    assert client.patch(
+        f"/api/intelligence/owner/fields/{field_id}",
+        json={"status": "trusted", "role": "dimension"},
+    ).status_code == 422

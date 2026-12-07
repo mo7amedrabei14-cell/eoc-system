@@ -29,6 +29,50 @@ _TRAILING_WEAK = ("ه", "ي", "و")
 AMBIGUITY_MARGIN = 0.06
 MIN_ACCEPT = 0.80
 
+#: Verified English -> Arabic value dictionary.
+#:
+#: An English name is only used when the Arabic value it names is *actually
+#: present* in the field being resolved, so this can never invent an entity that
+#: the snapshot does not contain. It exists because operators write
+#: "tasks in Cairo" as often as "عدد المهام في القاهرة"; without it the correct
+#: question would be refused as an unknown value.
+VALUE_ALIASES: dict[str, tuple[str, ...]] = {
+    "cairo": ("القاهرة",),
+    "giza": ("الجيزة",),
+    "alexandria": ("الإسكندرية",),
+    "alex": ("الإسكندرية",),
+    "dakahlia": ("الدقهلية",),
+    "sharqia": ("الشرقية",),
+    "qalyubia": ("القليوبية",),
+    "monufia": ("المنوفية",),
+    "gharbia": ("الغربية",),
+    "beheira": ("البحيرة",),
+    "kafr el sheikh": ("كفر الشيخ",),
+    "damietta": ("دمياط",),
+    "portsaid": ("بورسعيد", "بور سعيد"),
+    "ismailia": ("الإسماعيلية",),
+    "suez": ("السويس",),
+    "north sinai": ("شمال سيناء",),
+    "south sinai": ("جنوب سيناء",),
+    "fayoum": ("الفيوم",),
+    "beni suef": ("بني سويف",),
+    "minya": ("المنيا",),
+    "assiut": ("أسيوط",),
+    "sohag": ("سوهاج",),
+    "qena": ("قنا",),
+    "luxor": ("الأقصر",),
+    "aswan": ("أسوان",),
+    "red sea": ("البحر الأحمر",),
+    "new valley": ("الوادي الجديد",),
+    "matrouh": ("مطروح",),
+    "family": ("أسر",),
+    "families": ("أسر",),
+    "children": ("أطفال",),
+    "child": ("أطفال",),
+    "elderly": ("مسنون",),
+    "patients": ("مرضى",),
+}
+
 
 @dataclass(frozen=True)
 class ValueMatch:
@@ -39,12 +83,21 @@ class ValueMatch:
 
 @dataclass
 class Resolution:
-    """The outcome of resolving one surface against one dimension."""
+    """The outcome of resolving one surface against one dimension.
+
+    ``missing`` means "the value is not there". ``incomplete`` means "the index
+    was capped, so absence is not proven". ``unavailable`` means "the source
+    could not be read at all". The three are never collapsed into one another:
+    the product must not tell an operator a branch does not exist because a
+    query failed or a LIMIT was reached.
+    """
 
     surface: str
     dimension: str
     match: ValueMatch | None = None
     candidates: tuple[ValueMatch, ...] = ()
+    incomplete: bool = False
+    unavailable: bool = False
 
     @property
     def ambiguous(self) -> bool:
@@ -52,15 +105,25 @@ class Resolution:
 
     @property
     def missing(self) -> bool:
-        return self.match is None and not self.candidates
+        return (
+            self.match is None
+            and not self.candidates
+            and not self.incomplete
+            and not self.unavailable
+        )
 
 
 class ValueIndex:
     """Folded index over one dimension's distinct values."""
 
-    def __init__(self, values: list[str], *, truncated: bool = False):
+    def __init__(
+        self, values: list[str], *, truncated: bool = False, unavailable: bool = False
+    ):
         self.values = [value for value in dict.fromkeys(values) if str(value).strip()]
         self.truncated = truncated
+        # A failed read is not an empty field. It is kept separate so callers can
+        # say "the values could not be read" instead of "no such value".
+        self.unavailable = unavailable
         self._entries: list[tuple[str, str, str, str]] = []
         for value in self.values:
             self._entries.append(
@@ -82,9 +145,22 @@ class ValueIndex:
         key_compact = compact(surface)
         key_fold = fold(surface)
         key_lemma = lemma_key(surface)
-        result = Resolution(surface=surface, dimension="")
+        result = Resolution(
+            surface=surface,
+            dimension="",
+            incomplete=self.truncated,
+            unavailable=self.unavailable,
+        )
         if not key_compact:
             return result
+
+        # Tier 0: a verified English name whose Arabic value is present here.
+        # Only an existing stored value can be returned, never a fabricated one.
+        for alias in value_alias_candidates(surface):
+            stored = self._by_compact.get(compact(alias))
+            if stored is not None:
+                result.match = ValueMatch(stored, 0.98, "alias")
+                return result
 
         # Tier 1: identical after folding and whitespace removal.
         exact = self._by_compact.get(key_compact)
@@ -134,6 +210,17 @@ class ValueIndex:
             return result
         result.match = scored[0]
         return result
+
+    def __contains__(self, value: str) -> bool:
+        return compact(value) in self._by_compact
+
+
+def value_alias_candidates(surface: str) -> tuple[str, ...]:
+    """Arabic values named by an English surface, if it is a verified alias."""
+    key = " ".join(str(surface or "").strip().lower().replace("_", " ").split())
+    if not key:
+        return ()
+    return VALUE_ALIASES.get(key, ())
 
 
 def _skeleton(folded: str) -> str:
@@ -185,22 +272,41 @@ class DistinctValueProvider:
             return None
         return getattr(record, "snapshot_id", None) if record is not None else None
 
+    def _cache_key(self, field: FieldSpec, snapshot_id: int | None) -> tuple:
+        """Cache identity: the field, the snapshot *and* the catalog version.
+
+        A cached index is only valid for the metadata that produced it. If the
+        Owner re-labels or re-points a field, or a new snapshot is published,
+        the key changes and the stale index can never answer a question.
+        """
+        return (
+            field.id,
+            field.dataset,
+            field.column,
+            field.json_key,
+            snapshot_id,
+            str(getattr(self.registry, "catalog_version", "")),
+        )
+
     def index(self, field: FieldSpec) -> ValueIndex:
         snapshot_id = self._published_snapshot()
-        key = (field.id, field.dataset, snapshot_id)
+        key = self._cache_key(field, snapshot_id)
         with self._lock:
             cached = self._cache.get(key)
         if cached is not None:
             return cached
 
-        values: list[str] = []
-        truncated = False
         dataset = self.registry.dataset(field.dataset) if field.dataset else None
-        if dataset is not None and (snapshot_id is not None or dataset.is_live):
-            try:
-                values, truncated = self._query(field, dataset, snapshot_id)
-            except Exception:  # noqa: BLE001 - resolution must not break a question
-                values, truncated = [], False
+        if dataset is None or (snapshot_id is None and not dataset.is_live):
+            # No readable source. This is reported as unavailable and is *not*
+            # cached: the source can become available again.
+            return ValueIndex([], unavailable=True)
+
+        try:
+            values, truncated = self._query(field, dataset, snapshot_id)
+        except Exception:  # noqa: BLE001 - resolution must not break a question
+            # A failed read is not an empty field: surface it and do not cache it.
+            return ValueIndex([], unavailable=True)
 
         index = ValueIndex(values, truncated=truncated)
         with self._lock:
@@ -244,12 +350,8 @@ class DistinctValueProvider:
 
     def resolve(self, surface: str, field: FieldSpec) -> Resolution:
         resolution = self.index(field).resolve(surface)
-        return Resolution(
-            surface=resolution.surface,
-            dimension=field.id,
-            match=resolution.match,
-            candidates=resolution.candidates,
-        )
+        resolution.dimension = field.id
+        return resolution
 
     def suggest(self, prefix: str, field: FieldSpec, limit: int = 6) -> list[str]:
         key = compact(prefix)
@@ -273,7 +375,9 @@ __all__ = [
     "AMBIGUITY_MARGIN",
     "DistinctValueProvider",
     "Resolution",
+    "VALUE_ALIASES",
     "ValueIndex",
     "ValueMatch",
+    "value_alias_candidates",
     "values_of",
 ]

@@ -189,27 +189,3 @@ class DataSourceAdapter(Protocol):
     def list_tabs(self) -> list[SourceTab]: ...
 
     def fetch(self, tab: str) -> SourcePayload: ...
-
-
-# ─────────────────────────────── llm ───────────────────────────────
-@dataclass
-class LLMResult:
-    text: str
-    raw: dict = field(default_factory=dict)
-    model: str = ""
-    used: bool = True
-    error: str | None = None
-
-    def to_dict(self) -> dict:
-        return {"text": self.text, "model": self.model, "used": self.used, "error": self.error}
-
-
-@runtime_checkable
-class LLMProvider(Protocol):
-    """Maps language to a plan; providers never receive analytical results."""
-
-    key: str
-
-    def available(self) -> bool: ...
-
-    def interpret(self, question: str, catalog: dict, history: list[dict] | None = None) -> dict: ...

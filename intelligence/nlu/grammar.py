@@ -26,7 +26,13 @@ from intelligence.nlu.catalog import (
     ROLE_DIMENSION,
     SemanticCatalog,
 )
-from intelligence.nlu.lexicon import Chunk, ChunkKind, aggregation_hint, classify
+from intelligence.nlu.lexicon import (
+    Chunk,
+    ChunkKind,
+    aggregation_hint,
+    asks_for_records,
+    classify,
+)
 from intelligence.nlu.normalize import fold, normalize
 from intelligence.nlu.plan import (
     CanonicalPlan,
@@ -119,7 +125,15 @@ def parse(
         if c.kind is ChunkKind.AGG
     ]
     aggregate_cues = [cue for cue in aggregate_cues if cue]
-    plan.metrics = _select_metrics(metric_chunks, aggregate_cues, catalog)
+    plan.metrics = _select_metrics(
+        _attributive_only(_metric_chunks_only(metric_chunks, chunks), chunks),
+        aggregate_cues,
+        catalog,
+    )
+
+    # A bare English label word ("category") can belong to several columns.
+    # The measure decides which one the question is about.
+    _scope_dimension_chunks(chunks, catalog, tokens, metric_chunks)
 
     # ── 3. split dimensions into groupings and filters ──
     groupings, filters, entities, clarifications = _read_dimensions(
@@ -148,6 +162,20 @@ def parse(
             entities.extend(resolved)
             if ambiguous_value is not None:
                 plan.clarifications.append(ambiguous_value)
+
+    # A field narrowed to one value is not also a grouping. "tasks in Cairo
+    # branch" names the branch column only to attach the value; grouping by it
+    # as well would answer "per branch" instead of "in Cairo". An explicit
+    # grouping word (حسب / لكل / per / by) keeps both, because then the user
+    # really did ask to break the result down and filter it.
+    if not any(chunk.kind is ChunkKind.GROUP for chunk in chunks):
+        equality_dims = {
+            item.dimension for item in plan.filters if item.operator == "in"
+        }
+        if equality_dims:
+            plan.group_by = [
+                item for item in plan.group_by if item not in equality_dims
+            ]
 
     # ── 5. time ──
     temporal = parse_temporal(normalized.text, today=today or system_today(timezone))
@@ -180,6 +208,13 @@ def parse(
     records = ChunkKind.RECORDS in kinds
     quality = ChunkKind.QUALITY in kinds
 
+    # A request to see the stored rows names no measure: answering it as an
+    # aggregate would hide the missing capability behind a number.
+    if not plan.metrics and asks_for_records(normalized.text):
+        plan.outcome = PlanOutcome.UNSUPPORTED
+        plan.unsupported = [UnsupportedItem("records", "unsupported_capability")]
+        return _finish(plan, question)
+
     if records or quality:
         plan.outcome = PlanOutcome.UNSUPPORTED
         plan.unsupported = [
@@ -189,7 +224,18 @@ def parse(
         ]
         return _finish(plan, question)
 
-    ranked = has_top or has_bottom
+    # An explicit ordering of a grouped result ("من الأصغر للأكبر") is a ranking
+    # instruction with no limit. If it were left as a plain aggregate the plan
+    # contract would drop the sort (aggregates carry no sort object) and the
+    # rows would come back in the default order — a silently different answer.
+    explicit_order = (
+        ChunkKind.ORDER_ASC in kinds
+        or ChunkKind.ORDER_DESC in kinds
+        # "رتب الفروع حسب عدد المهام" orders the result just as "من الأكبر
+        # للأصغر" does; the verb alone must not degrade into a plain aggregate.
+        or (ChunkKind.ORDER in kinds and bool(plan.group_by))
+    )
+    ranked = has_top or has_bottom or (explicit_order and bool(plan.group_by))
     if ranked and has_compare:
         plan.intent = Intent.COMPARE_AND_RANK
     elif ranked:
@@ -210,8 +256,9 @@ def parse(
     if ranked:
         plan.top_n = _top_n(chunks)
         plan.order = "asc" if has_bottom and not has_top else "desc"
-        if plan.top_n is not None and not plan.group_by:
-            # A ranking needs something to rank; the named dimension is it.
+        if not plan.group_by:
+            # A ranking needs something to rank; the named dimension is it,
+            # whether the question says "the three smallest" or just "smallest".
             if dimension_chunks:
                 plan.group_by = list(
                     dict.fromkeys([*plan.group_by, *[c.payload for c in dimension_chunks]])
@@ -236,6 +283,106 @@ def parse(
 
 
 # ─────────────────────────── steps ───────────────────────────
+def _scope_dimension_chunks(chunks, catalog: SemanticCatalog, tokens, metric_chunks) -> None:
+    """Re-point an ambiguous dimension at the measures' dataset.
+
+    "sum of services by category" names a column with one word. Both
+    ``activity_category`` and ``service_category`` answer to it; the measure
+    being summed lives in the services dataset, so that is the column the
+    question means. Nothing is invented: the replacement must be an approved
+    dimension of the same dataset that matches the very same surface phrase.
+    """
+    datasets = {
+        spec.dataset
+        for spec in (catalog.field(chunk.payload) for chunk in metric_chunks)
+        if spec is not None
+    }
+    if not datasets:
+        return
+    for index, chunk in enumerate(chunks):
+        if chunk.kind is not ChunkKind.DIMENSION:
+            continue
+        spec = catalog.field(chunk.payload)
+        if spec is None or spec.dataset in datasets:
+            continue
+        for hit in catalog.candidates_at(tokens, chunk.token_start):
+            candidate = catalog.field(hit.field_id)
+            if candidate is None or candidate.role != ROLE_DIMENSION:
+                continue
+            if candidate.dataset not in datasets or not candidate.queryable:
+                continue
+            chunks[index] = Chunk(
+                kind=ChunkKind.DIMENSION,
+                text=chunk.text,
+                start=chunk.start,
+                end=chunk.end,
+                token_start=chunk.token_start,
+                token_end=chunk.token_end,
+                payload=candidate.id,
+                confidence=chunk.confidence,
+            )
+            break
+
+
+def _metric_chunks_only(metric_chunks, chunks):
+    """The metric chunks in sentence order (``metric_chunks`` is already so)."""
+    return metric_chunks
+
+
+def _attributive_only(metric_chunks, chunks):
+    """Drop measure mentions that modify or scope another measure.
+
+    "المتطوعين المشاركين" names one measure (the volunteers); "المشاركون في
+    الأنشطة" names participants scoped to the activities column. Treating either
+    noun as a second measure invents a metric the user never asked for, which is
+    exactly the silent-wrong-answer class this project refuses. Coordination
+    (a conjunction, a comma, or any other intervening word) does mean a second
+    measure, so only an adjacent-mention or a prepositional scope is dropped.
+    """
+    if len(metric_chunks) <= 1:
+        return metric_chunks
+    dimensions = [chunk for chunk in chunks if chunk.kind is ChunkKind.DIMENSION]
+    kept = []
+    for chunk in metric_chunks:
+        # A measure mention that lives *inside* a dimension phrase ("تصنيفات
+        # نشاط": "نشاط" is also a tasks synonym) is part of that dimension's
+        # wording, not a second measure.
+        if any(
+            item.token_start <= chunk.token_start and chunk.token_end <= item.token_end
+            for item in dimensions
+        ):
+            continue
+        if not kept:
+            kept.append(chunk)
+            continue
+        previous = kept[-1]
+        previous_index = next(
+            (index for index, item in enumerate(chunks) if item is previous), None
+        )
+        current_index = next(
+            (index for index, item in enumerate(chunks) if item is chunk), None
+        )
+        if previous_index is None or current_index is None:
+            kept.append(chunk)
+            continue
+        between = chunks[previous_index + 1 : current_index]
+        if any(item.kind is ChunkKind.CONJ for item in between):
+            kept.append(chunk)
+            continue
+        # Arabic attaches the conjunction to the following word
+        # ("والمشاركين"), so the prefix is the coordination signal there.
+        if len(chunk.text) > 2 and chunk.text.startswith("\u0648"):
+            kept.append(chunk)
+            continue
+        if any(item.kind is ChunkKind.FILTER for item in between):
+            continue
+        # Any token at all between the two mentions (a comma, "and", another
+        # word) means the sentence listed two measures.
+        if chunk.token_start - previous.token_end > 0:
+            kept.append(chunk)
+    return kept
+
+
 def _select_metrics(metric_chunks, cues, catalog: SemanticCatalog) -> list[str]:
     """Pick metric ids, using aggregation cues to break ties.
 
@@ -248,7 +395,10 @@ def _select_metrics(metric_chunks, cues, catalog: SemanticCatalog) -> list[str]:
     for chunk in metric_chunks:
         if chunk.payload not in ids:
             ids.append(chunk.payload)
-    if len(ids) <= 1 or not cues:
+    # One measure still needs the cue applied: "متوسط عدد المشاركين" names the
+    # participants quantity with an average cue and must reach the average
+    # measure, not the sum.
+    if not ids or not cues:
         return ids
 
     wanted: list[str] = []
@@ -301,15 +451,42 @@ def _metric_with_aggregation(metric_id, wanted, metric_chunks, catalog):
     for candidate in catalog.metrics_for(spec.dataset):
         if candidate.aggregation.upper() not in wanted:
             continue
+        # A derived statistic ("المهام بمشاركين 50 أو أكثر") answers only when
+        # its own operation is what was asked for; a bare "كم مشارك" must not
+        # land on it because the label happens to contain the word.
+        if candidate.operation:
+            continue
         names = [candidate.label_en, candidate.label_ar, *candidate.aliases]
+        matched = False
         for surface in surfaces:
             key = _compact(surface)
             if not key:
                 continue
             for name in names:
-                if name and key in _compact(name):
-                    return candidate.id
+                if name and _contains_phrase(_compact(name), key):
+                    matched = True
+                    break
+            if matched:
+                break
+        if matched:
+            return candidate.id
+        # "متوسط عدد المشاركين" names the participants quantity with an average
+        # cue: the approved average over the same column answers it exactly, and
+        # picking it is not a substitution because the column is identical.
+        if (
+            spec.column
+            and candidate.column == spec.column
+            and candidate.unit == spec.unit
+        ):
+            return candidate.id
     return None
+
+
+def _contains_phrase(haystack: str, needle: str) -> bool:
+    """Whole-word containment, so "مشارك" does not match "بمشاركين"."""
+    if not needle or not haystack:
+        return False
+    return f" {needle} " in f" {haystack} "
 
 
 def _compact(value: str) -> str:
@@ -363,6 +540,12 @@ def _read_dimensions(chunks, catalog: SemanticCatalog, values):
                 ChunkKind.COMPARE,
                 ChunkKind.TOP,
                 ChunkKind.BOTTOM,
+                ChunkKind.ORDER,
+                ChunkKind.ORDER_ASC,
+                ChunkKind.ORDER_DESC,
+                ChunkKind.TREND,
+                ChunkKind.UNSUPPORTED_OP,
+                ChunkKind.GROUP,
             ):
                 break
             if nxt.kind is ChunkKind.NEGATION:
@@ -396,8 +579,9 @@ def _read_dimensions(chunks, catalog: SemanticCatalog, values):
             # which is a distinct, honest answer.
             resolved = surface
         # "per branch excluding Cairo" groups by branch *and* excludes a value:
-        # an explicit grouping word outranks the presence of a value.
-        if grouped and chunk.payload not in groupings:
+        # an explicit grouping word outranks the presence of a value, and an
+        # excluded value never removes the grouping it belongs to.
+        if (grouped or negation) and chunk.payload not in groupings:
             groupings.append(chunk.payload)
         filters.append(
             PlanFilter(
@@ -585,6 +769,13 @@ def _resolve_free_values(
             continue
         top = max(hit[1].match.score for hit in hits)
         best_hits = [hit for hit in hits if hit[1].match.score >= top - 0.02]
+        # A value belongs to the dataset the measure lives in: "المهام في
+        # القاهرة" filters the tasks dataset's branch, even though the services
+        # dataset has a column holding the same word. Only when the measure's
+        # own dataset cannot express the value is the wider scope used.
+        scoped = [hit for hit in best_hits if hit[0].dataset in metric_datasets]
+        if scoped:
+            best_hits = scoped
         # The conversation already commits to a field ("استبعد الجيزة" after a
         # branch analysis), so that field wins over another column that happens
         # to hold the same value.
@@ -592,9 +783,15 @@ def _resolve_free_values(
             best_hits = best_hits[:1]
 
         # Ask only when the sentence really is under-determined: the value fits
-        # more than one field, or it is an attribute of the measure itself
-        # ("المهام الطارئة"), which names a business definition, not a filter.
-        needs_field = len(best_hits) > 1 or (qualified and order.get(best_hits[0][0].id) is None)
+        # more than one field, or a "qualified" value only resolves outside the
+        # measure's own dataset ("خدمات في القاهرة" names a tasks column).
+        # A single field of the measure's own dataset *is* the interpretation the
+        # sentence supports, so it is applied instead of re-asking.
+        needs_field = len(best_hits) > 1 or (
+            qualified
+            and order.get(best_hits[0][0].id) is None
+            and best_hits[0][0].dataset not in metric_datasets
+        )
         if needs_field:
             first = best_hits[0][0]
             return [], [], ClarificationRequest(

@@ -3,7 +3,6 @@ import Lenis from 'lenis';
 import 'lenis/dist/lenis.css';
 import { COPY } from './content';
 import useAskSession from './useAskSession';
-import useVoice from './useVoice';
 import HistoryRail from './HistoryRail';
 import Hero from './Hero';
 import Thread from './Thread';
@@ -27,7 +26,6 @@ export default function StudioShell({ lang: initialLang = 'ar', onExit, rootRef 
       window.setTimeout(() => onExit?.(), 1400);
     },
   });
-  const voice = useVoice({ lang, t, onText: setInput, onNotice: session.setNotice });
   const inputRef = useRef(null);
   const scrollerRef = useRef(null);
   const lenisRef = useRef(null);
@@ -53,9 +51,8 @@ export default function StudioShell({ lang: initialLang = 'ar', onExit, rootRef 
     const pending = session.ask(question, options);
     setInput('');
     draftsRef.current.set(draftKey, '');
-    voice.stopSpeaking();
     return pending;
-  }, [draftKey, session, voice]);
+  }, [draftKey, session]);
 
   const openConversation = useCallback((id) => {
     setRailOpen(false);
@@ -71,6 +68,7 @@ export default function StudioShell({ lang: initialLang = 'ar', onExit, rootRef 
   // Lenis owns the conversation scroller only. Textarea, tables and the drawer
   // opt out with data-lenis-prevent so they keep native scrolling and keyboard
   // access.
+  const threadMounted = session.messages.length > 0;
   useEffect(() => {
     const node = scrollerRef.current;
     if (!node) return undefined;
@@ -95,7 +93,7 @@ export default function StudioShell({ lang: initialLang = 'ar', onExit, rootRef 
       lenis.destroy();
       lenisRef.current = null;
     };
-  }, [session.messages.length > 0]);
+  }, [threadMounted]);
 
   useEffect(() => {
     inputRef.current?.focus({ preventScroll: true });
@@ -212,9 +210,7 @@ export default function StudioShell({ lang: initialLang = 'ar', onExit, rootRef 
               onSend={(text) => send(text, { inputMethod: 'text' })}
               onStop={session.stop}
               busy={session.busy}
-              voice={voice}
               t={t}
-              lang={lang}
               inputRef={inputRef}
               followUps={hasThread ? session.followUps : []}
               onFollowUp={(text) => send(text, { inputMethod: 'followup' })}

@@ -122,7 +122,7 @@ class IntelligenceService:
                 tab=config.get("tab") or "",
                 refresh_token=refresh_token,
                 api_key=api_key or None,
-                timeout_s=self.settings.llm_timeout_s,
+                timeout_s=self.settings.source_http_timeout_s,
             )
 
         if kind == "file":

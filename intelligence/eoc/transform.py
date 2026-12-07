@@ -340,9 +340,14 @@ def classify_field(field_id: str, header: str, values: list[Any], rows_total: in
         field["reason"] = "high_cardinality"
         return field
 
+    # A bounded text column is *plausible* metadata, not approved metadata.
+    # Discovery only records what the source looks like; an Owner decides that
+    # the column is a dimension (and under which label) before it can be grouped
+    # or filtered on. Auto-approving it would let an unreviewed source header
+    # become part of the analytical vocabulary.
     field["kind"] = "categorical"
-    field["status"] = "approved"
-    field["reason"] = "bounded_categorical_text"
+    field["status"] = "pending"
+    field["reason"] = "categorical_requires_owner_approval"
     return field
 
 

@@ -7,7 +7,7 @@
 | Model generates SQL | the plan contract has no SQL field; only ids are accepted | `models.QueryPlan`, `registry` |
 | Identifier injection via mapping/filters | every identifier must match `^[A-Za-z_][A-Za-z0-9_]*$` and exist in the approved registry | `querybuilder.assert_identifier`, `_column` |
 | Value injection | all values are bound parameters; no interpolation | `querybuilder._where` |
-| Prompt injection | question is bounded and passed as data; patterns detected and warned; the model cannot alter validation | `llm.sanitize_question`, system prompt |
+| Prompt injection | the question is bounded, treated purely as data, and never reaches a model or a SQL string; instruction-shaped text is detected and refused | `nlu.safety.looks_like_instruction`, `nlu.plan` |
 | Cross-tenant/conversation reads | conversations are scoped by `installation_id` + `user_key`; foreign ids return 404 (not 403), so existence does not leak | `repository.get_conversation` |
 | Unauthorized configuration | capability check per endpoint; owner-only endpoints reject supervisors/managers | `router.require` |
 | Credential exposure | refresh tokens encrypted; API keys stripped from payloads; no secret in responses or logs | `secrets.py`, router |
@@ -114,12 +114,19 @@ scan count); drill-down reports the matching row total instead.
   read paths never fail because the audit insert failed; only mutations
   (`owner.*`, `sync.*`) treat an audit failure as fatal. A broken audit table
   therefore cannot take analytics down, but a read audit can be lost.
-- **`/ask` explanations are optional.** Without an LLM key the deterministic
-  message is shown; no narrative is fabricated.
-- **Follow-up questions are parsed independently.** The conversation transcript
-  and `conversation_id` are preserved, but a pronoun-only follow-up ("والمشاركون؟")
-  returns `AMBIGUOUS_REQUEST` with a clarification list instead of resolving
-  against the previous turn.
+- **`/ask` explanations are generated from the validated answer only.** Metrics,
+  filters, window and snapshot come from the executed plan; no narrative, trend
+  claim or insight is invented.
+- **Follow-ups resolve against the previous canonical plan**, not a text summary:
+  adding a metric, changing a dimension, adding/removing a filter, changing the
+  window or sort, and answering a clarification are supported. A clearly
+  unrelated question drops the old plan instead of inheriting it
+  (`nlu.context`).
+- **Owner-only semantic governance is enforced server-side.**
+  `GET/PATCH /api/intelligence/owner/fields` require `CAP_CONFIGURE` *and* an
+  Owner host role; a Manager with the capability is rejected. Aggregation
+  eligibility, alias uniqueness and status transitions are validated in the
+  backend, independently of the UI.
 - **Google Sheets/OAuth is unverified in this environment.** The flow is
   implemented; without `GOOGLE_CLIENT_ID/SECRET/REDIRECT_URI` it cannot be
   exercised end-to-end (see IMPLEMENTATION_PROGRESS.md).

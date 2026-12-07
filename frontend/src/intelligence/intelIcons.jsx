@@ -103,30 +103,17 @@ export const IconSend = (props) => (
   </Svg>
 );
 
-export const IconMic = (props) => (
-  <Svg {...props}>
-    <rect x="9" y="3" width="6" height="11" rx="3" />
-    <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7" />
-  </Svg>
-);
-
 export const IconStop = (props) => (
   <Svg {...props}>
     <rect x="6.5" y="6.5" width="11" height="11" rx="2.2" />
   </Svg>
 );
 
-export const IconVolume = (props) => (
+// A discovered source column awaiting (or carrying) an Owner decision.
+export const IconField = (props) => (
   <Svg {...props}>
-    <path d="M4.5 9.5h3L12 6v12l-4.5-3.5h-3z" />
-    <path d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11" />
-  </Svg>
-);
-
-export const IconVolumeOff = (props) => (
-  <Svg {...props}>
-    <path d="M4.5 9.5h3L12 6v12l-4.5-3.5h-3z" />
-    <path d="M16 9.5l5 5M21 9.5l-5 5" />
+    <rect x="3" y="4" width="18" height="16" rx="2.5" />
+    <path d="M3 9.5h18M9 9.5V20" />
   </Svg>
 );
 
@@ -229,10 +216,8 @@ export default {
   IconUserMinus,
   IconLayers,
   IconSend,
-  IconMic,
   IconStop,
-  IconVolume,
-  IconVolumeOff,
+  IconField,
   IconPlus,
   IconClose,
   IconBack,

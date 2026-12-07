@@ -54,8 +54,12 @@ class DeterministicInterpreter:
             "engine": "deterministic-nlu",
             "provider": INTERPRETER_KEY,
             "model": None,
-            # There is nothing to connect to: the analyzer is local code.
-            "network_used": False,
+            # Named separately on purpose: parsing a question calls local code
+            # only. Reading the snapshot is a database operation, which is not
+            # an AI call and is reported as such.
+            "external_ai_used": False,
+            "external_model_requests": 0,
+            "database_adapter_io": True,
             "offline_capable": True,
             "last_parse": dict(self.last_diagnostics),
         }

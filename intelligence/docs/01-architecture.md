@@ -16,9 +16,9 @@
 ┌───────────────┴───────────────────────────────────────────────┐
 │ Core engine (intelligence/*.py)                                │
 │   registry → querybuilder → analytics → engine                 │
-│   llm (interpret/explain) · models · status · secrets          │
+│   nlu (deterministic interpretation) · models · status · secrets│
 └───────────────▲───────────────────────────────────────────────┘
-                │ DatabaseAdapter / DataSourceAdapter / LLMProvider
+                │ DatabaseAdapter / DataSourceAdapter
 ┌───────────────┴───────────────────────────────────────────────┐
 │ Adapters (intelligence/adapters/)                              │
 │   postgres · sqlite · google sheets · file source              │
@@ -39,7 +39,7 @@ second-host test, which reuses them with an entirely different mapping.
 | Parameterized SQL construction | `querybuilder.SafeSQLBuilder` |
 | Execution, verification, provenance | `analytics.AnalyticsEngine` |
 | Orchestration, dashboard, bot, drill-down | `engine.IntelligenceEngine` |
-| Language interpretation / explanation | `llm.GeminiProvider` · `AnthropicProvider` · `HeuristicInterpreter` |
+| Question understanding | `nlu.*` — deterministic, offline, no external service |
 | Status vocabulary | `status.Status` |
 
 ### The answer pipeline
@@ -134,16 +134,29 @@ No new roles and no changes to existing authorization behaviour.
   or API-key auth, `UNFORMATTED_VALUE` + serial dates so parsing is explicit.
 - `adapters/file_source.py` — CSV/XLSX, same contract (offline verification).
 
-## 1.6 Adapter contract — LLM provider
+## 1.6 Interpreter contract — deterministic NLU
 
-`contracts.LLMProvider`: `available()`, `interpret(question, catalog, history)`,
-`explain(payload)`.
+The interpreter is the **only** question-understanding path. It implements
+`interpret(question, catalog, history) -> (plan_v1, key, error)` and
+`diagnostics()`, and it has no provider list, no API key and no network code.
 
-Providers: Gemini (`google-genai`, already in the environment), Anthropic (HTTP),
-and a deterministic `HeuristicInterpreter`. `build_interpreter()` picks by
-`INTELLIGENCE_LLM_PROVIDER`, else by which key exists, else the heuristic. If a
-provider errors or returns nothing, the chain falls back — a model outage
-degrades language understanding, never correctness.
+The pipeline, in order:
+
+```
+normalize → tokens → lexicon/grammar → metrics & dimensions
+          → entities (approved values only) → temporal (Africa/Cairo)
+          → ranking/filters/exclusions → canonical plan → safety validation
+          → context/follow-up merge → canonical plan (v1)
+```
+
+Question understanding therefore cannot be degraded by an outage, and it cannot
+silently fall back to a different engine. `tests/test_nlu_offline.py` enforces
+this: it scans the imports of every `intelligence.nlu` module against a denylist
+of provider/HTTP packages, and asserts the diagnostics report zero external
+requests.
+
+Explanation text is derived from the validated answer object (metrics, filters,
+window, snapshot), never narrated by a model.
 
 ## 1.7 Schema discovery
 
@@ -154,6 +167,14 @@ types, nullability, primary keys and foreign keys using the adapter. It is
 - discovery never grants access,
 - approvals are stored separately (`intelligence.approved_objects`),
 - approval records who approved what and when.
+
+Discovered **source columns** follow the same rule (`intelligence.source_fields`,
+schema v4). Publication only *discovers*: a new column lands as `pending` and is
+invisible to analysis until an Owner approves it with a semantic role and, for
+numbers, an explicit aggregation. `replace_source_fields()` reconciles instead of
+delete-and-insert, so Owner decisions survive every refresh; a material change to
+a field reopens it as `needs_review`. See §5 of
+`IMPLEMENTATION_PROGRESS.md` for the lifecycle.
 
 ## 1.8 Mapping
 

@@ -9,7 +9,6 @@ import {
   toCsv,
 } from '../resultPresentation';
 import { columnLabel, dimLabel, metricLabel } from './content';
-import { EASE } from './motion';
 import { IconChevron, IconDownload, IconTable, IconTrend } from './icons';
 
 const STATUS_TONE = {
@@ -17,7 +16,6 @@ const STATUS_TONE = {
   NO_DATA: 'muted',
   STALE_DATA: 'warn',
   SOURCE_UNAVAILABLE: 'danger',
-  PROVIDER_UNAVAILABLE: 'danger',
   RATE_LIMITED: 'danger',
   DATA_CONFLICT: 'warn',
 };
@@ -25,8 +23,8 @@ const STATUS_TONE = {
 function StatusPill({ status, t, lang }) {
   const tone = STATUS_TONE[status] || 'muted';
   const text = (lang === 'en'
-    ? { SUCCESS: 'Analysis', NO_DATA: 'No data', STALE_DATA: 'Notes', SOURCE_UNAVAILABLE: 'Source unavailable', PROVIDER_UNAVAILABLE: 'Provider unavailable', RATE_LIMITED: 'Rate limited', DATA_CONFLICT: 'Data conflict' }
-    : { SUCCESS: 'تحليل', NO_DATA: 'لا توجد بيانات', STALE_DATA: 'ملاحظات', SOURCE_UNAVAILABLE: 'المصدر غير متاح', PROVIDER_UNAVAILABLE: 'المحرك غير متاح', RATE_LIMITED: 'تجاوز الحد', DATA_CONFLICT: 'تعارض بيانات' })[status] || status;
+    ? { SUCCESS: 'Analysis', NO_DATA: 'No data', STALE_DATA: 'Notes', SOURCE_UNAVAILABLE: 'Source unavailable', RATE_LIMITED: 'Rate limited', DATA_CONFLICT: 'Data conflict' }
+    : { SUCCESS: 'تحليل', NO_DATA: 'لا توجد بيانات', STALE_DATA: 'ملاحظات', SOURCE_UNAVAILABLE: 'المصدر غير متاح', RATE_LIMITED: 'تجاوز الحد', DATA_CONFLICT: 'تعارض بيانات' })[status] || status;
   return (
     <span className={`st-status st-status--${tone}`} data-status={status}>
       <span className="st-status__dot" aria-hidden="true" />
@@ -159,7 +157,10 @@ function Comparison({ comparison, lang, t }) {
 }
 
 function RowsTable({ result, lang, t }) {
-  const rows = Array.isArray(result.rows) ? result.rows : [];
+  const rows = useMemo(
+    () => (Array.isArray(result.rows) ? result.rows : []),
+    [result.rows]
+  );
   const [sort, setSort] = useState({ key: null, dir: 1 });
   const [page, setPage] = useState(0);
   const pageSize = 10;
@@ -235,7 +236,7 @@ function RowsTable({ result, lang, t }) {
   );
 }
 
-function Provenance({ result, lang, t }) {
+function Provenance({ result, t }) {
   const provenance = result.provenance;
   const snapshot = result.snapshot || provenance?.snapshot;
   const plan = result.plan || {};
@@ -387,7 +388,7 @@ export default function ResultView({ analysis, lang, t, onDrill, onExport }) {
         </ul>
       ) : null}
 
-      <Provenance result={result} lang={lang} t={t} />
+      <Provenance result={result} t={t} />
       {hasSeries ? <p className="st-hint">{t.details}</p> : null}
     </section>
   );

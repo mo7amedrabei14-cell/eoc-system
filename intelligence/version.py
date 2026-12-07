@@ -12,4 +12,6 @@ CORE_API_VERSION = 1
 # Persisted alongside every snapshot and query audit entry.
 # 2: rate_limits / sync_locks / oauth_states + single-published-snapshot index.
 # 3: owner-approved, installation-scoped business glossary and revisions.
-SCHEMA_VERSION = 3
+# 4: owner-governed semantic metadata on discovered source fields (labels,
+#    role, aggregation, aliases, reviewer) that survives snapshot refreshes.
+SCHEMA_VERSION = 4

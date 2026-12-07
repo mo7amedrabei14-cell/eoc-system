@@ -165,6 +165,17 @@ def normalize(text: str) -> NormalizedText:
         # 2. fold letters and digits
         char = _LETTER_FOLD.get(char, char)
         char = _DIGITS.get(char, char)
+        # A hyphen between two letters is a word separator ("non-volunteers" is
+        # "non volunteers", an approved metric phrase). A hyphen inside a number
+        # or date is part of the value and is preserved.
+        if (
+            char in ("-", "\u2010", "\u2011")
+            and produced
+            and produced[-1].isalpha()
+            and position + 1 < len(original)
+            and original[position + 1].isalpha()
+        ):
+            char = " "
         char = _PUNCT_FOLD.get(char, char)
         # 3. whitespace collapses to one space
         if _WHITESPACE.match(char):
@@ -229,6 +240,13 @@ def lemma_key(word: str) -> str:
     token = compact(word)
     if not token:
         return ""
+    # Endings are stripped first: a one-letter prefix must not eat the first
+    # letter of a word that only carries an inflection (``فرعين`` is the dual of
+    # ``فرع``, not ``رعين`` after a stray ``ف``).
+    for suffix in _AR_SUFFIXES:
+        if token.endswith(suffix) and len(token) - len(suffix) >= 3:
+            token = token[: -len(suffix)]
+            break
     for prefix in _AR_PREFIXES:
         if token.startswith(prefix) and len(token) - len(prefix) >= 3:
             token = token[len(prefix) :]

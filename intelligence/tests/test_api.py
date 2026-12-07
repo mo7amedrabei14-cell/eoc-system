@@ -147,7 +147,8 @@ def test_owner_can_reach_configuration(app, owners):
     assert overview.status_code == 200
     nlu = overview.json()["nlu"]
     # There is no provider to configure: the analyzer is local and offline.
-    assert nlu["network_used"] is False
+    assert nlu["external_ai_used"] is False
+    assert nlu["external_model_requests"] == 0
     assert nlu["offline_capable"] is True
     assert nlu["model"] is None
     assert client.get("/api/intelligence/owner/history").status_code == 200
@@ -387,102 +388,6 @@ def test_dashboard_reports_its_own_latency_and_cache_state(app, owners):
     assert second.json()["performance"]["total_ms"] >= 0
 
 
-def test_voice_status_requires_analyze_capability(app, owners):
-    assert TestClient(app).get("/api/intelligence/voice/status").status_code in (401, 403)
-    payload = client_for(app, owners["supervisor"]).get("/api/intelligence/voice/status").json()
-    assert "provider" in payload and "available" in payload
-    assert "transmits_audio_externally" in payload
-    assert "requires_external_consent" in payload
-    assert "api_key" not in json.dumps(payload).lower()
-
-
-def test_voice_transcription_reports_unavailable_provider(app, owners):
-    client = client_for(app, owners["supervisor"])
-    response = client.post(
-        "/api/intelligence/voice/transcribe",
-        content=b"fake-audio",
-        headers={"Content-Type": "audio/webm"},
-    )
-    # The test environment has no transcription provider configured; the request
-    # must say so rather than return an invented transcript.
-    assert response.status_code == 503
-    assert response.json()["detail"]["code"] == "VOICE_TRANSCRIPTION_UNAVAILABLE"
-
-
-def test_external_voice_transcription_requires_consent_before_provider_call(
-    app, service, owners, monkeypatch
-):
-    monkeypatch.setattr(
-        service.settings,
-        "voice_transcription_status",
-        lambda: {
-            "provider": "groq",
-            "available": True,
-            "transmits_audio_externally": True,
-            "requires_external_consent": True,
-        },
-    )
-    calls = []
-
-    def transcribe(*args, **kwargs):
-        calls.append((args, kwargs))
-        return {"text": "not expected"}
-
-    monkeypatch.setattr("intelligence.voice.transcribe", transcribe)
-    response = client_for(app, owners["supervisor"]).post(
-        "/api/intelligence/voice/transcribe",
-        content=b"recorded audio",
-        headers={"Content-Type": "audio/webm"},
-    )
-
-    assert response.status_code == 428
-    assert response.json()["detail"]["code"] == "VOICE_EXTERNAL_CONSENT_REQUIRED"
-    assert calls == []
-
-
-def test_external_voice_transcription_runs_after_explicit_consent(
-    app, service, owners, monkeypatch
-):
-    monkeypatch.setattr(
-        service.settings,
-        "voice_transcription_status",
-        lambda: {
-            "provider": "groq",
-            "available": True,
-            "transmits_audio_externally": True,
-            "requires_external_consent": True,
-        },
-    )
-    calls = []
-
-    def transcribe(_settings, **kwargs):
-        calls.append(kwargs)
-        return {"text": "count tasks"}
-
-    monkeypatch.setattr("intelligence.voice.transcribe", transcribe)
-    response = client_for(app, owners["supervisor"]).post(
-        "/api/intelligence/voice/transcribe",
-        content=b"recorded audio",
-        headers={
-            "Content-Type": "audio/webm",
-            "X-Voice-External-Consent": "true",
-        },
-    )
-
-    assert response.status_code == 200
-    assert response.json()["text"] == "count tasks"
-    assert len(calls) == 1
-    assert calls[0]["data"] == b"recorded audio"
-
-
-def test_voice_endpoint_rejects_non_audio(app, owners):
-    client = client_for(app, owners["supervisor"])
-    response = client.post(
-        "/api/intelligence/voice/transcribe",
-        content=b"not audio",
-        headers={"Content-Type": "application/json"},
-    )
-    assert response.status_code == 422
 
 
 def test_status_hides_owner_details_from_supervisor(app, owners):

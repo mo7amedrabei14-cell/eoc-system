@@ -56,7 +56,9 @@ def test_unmapped_columns_are_detected_by_transform():
 
     assert fields["منطقة التنفيذ"]["field_id"] == REGION
     assert fields["منطقة التنفيذ"]["kind"] == "categorical"
-    assert fields["منطقة التنفيذ"]["status"] == "approved"
+    # Discovery is not approval: a bounded text column is proposed, not trusted.
+    assert fields["منطقة التنفيذ"]["status"] == "pending"
+    assert fields["منطقة التنفيذ"]["reason"] == "categorical_requires_owner_approval"
     assert fields["منطقة التنفيذ"]["distinct_count"] == 3
     assert fields["منطقة التنفيذ"]["non_null"] == 6
 
@@ -72,13 +74,26 @@ def test_discovery_survives_publication_into_the_catalog(repository):
     _seed(repository)
     stored = {field["header"]: field for field in repository.source_fields()}
     assert set(stored) == set(EXTRA_HEADERS)
-    assert stored["منطقة التنفيذ"]["status"] == "approved"
+    assert stored["منطقة التنفيذ"]["status"] == "pending"
     assert stored["عدد الساعات"]["status"] == "not_exposed"
     assert stored["رقم الهوية"]["status"] == "rejected"
 
 
+def _approve(repository, field_id, *, role="dimension", aggregation="", **kwargs):
+    """Record an Owner decision the way the governance route does."""
+    repository.update_source_field_governance(
+        field_id,
+        status="approved",
+        role=role,
+        aggregation=aggregation,
+        reviewed_by="owner",
+        **kwargs,
+    )
+
+
 def test_verified_semantic_id_is_queryable_and_other_columns_are_not(repository):
     _seed(repository)
+    _approve(repository, REGION, label_ar="منطقة التنفيذ")
     registry = build_registry(repository)
     dimension = registry.dimension(REGION)
 
@@ -109,6 +124,7 @@ def test_grouping_by_discovered_field_matches_an_independent_count(
     from intelligence.tests.conftest import make_engine
 
     _seed(repository)
+    _approve(repository, REGION)
     engine = make_engine(adapter, repository, settings)
     snapshot, _ = engine._snapshot()
     assert snapshot is not None
@@ -169,6 +185,7 @@ def test_new_field_values_keep_record_grain_and_original_text(
     from intelligence.tests.conftest import make_engine
 
     _seed(repository)
+    _approve(repository, REGION)
     engine = make_engine(adapter, repository, settings)
     snapshot, _ = engine._snapshot()
 

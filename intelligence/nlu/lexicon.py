@@ -13,7 +13,7 @@ adding a sentence template.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 
 from intelligence.nlu.catalog import (
@@ -83,8 +83,12 @@ _MARKERS: dict[ChunkKind, tuple[str, ...]] = {
     ),
     # Filter markers must never swallow a dimension: "في فرع القاهرة" is
     # FILTER + DIMENSION + VALUE, not one opaque phrase.
+    # Range and inclusion words are grammar, not data: "tasks from X to Y"
+    # must not leave "from" sitting in the sentence as an unknown concept.
     ChunkKind.FILTER: (
         "within", "for", "inside", "في", "بـ", "ب",
+        "from", "between", "to", "since", "until", "after", "before",
+        "من", "إلى", "الى", "حتى", "حتي", "بين",
     ),
     ChunkKind.TIME: (
         "نفس الفترة من العام الماضي", "same period last year",
@@ -97,6 +101,11 @@ _MARKERS: dict[ChunkKind, tuple[str, ...]] = {
         "السنة الماضية", "السنة السابقة", "last year", "previous year",
         "هذا العام", "هذه السنة", "السنة الحالية", "this year", "current year",
         "اول امس", "day before yesterday", "امس", "yesterday", "اليوم", "today",
+        "النهاردة", "النهارده", "امبارح", "امبارحه", "الاسبوع ده", "الشهر ده", "السنة دي",
+        "الربع الاول", "الربع الأول", "الربع الثاني", "الربع الثالث", "الربع الرابع",
+        "january", "february", "march", "april", "may", "june", "july", "august",
+        "september", "october", "november", "december",
+        "first quarter", "second quarter", "third quarter", "fourth quarter",
         "last 7 days", "last 30 days", "آخر 30 يوم", "آخر 7 أيام",
         "خلال الشهر", "خلال العام", "during the month", "during the year",
         "يناير", "فبراير", "مارس", "ابريل", "مايو", "يونيو", "يونيه",
@@ -104,6 +113,8 @@ _MARKERS: dict[ChunkKind, tuple[str, ...]] = {
     ),
     ChunkKind.NEGATION: (
         "ما عدا", "باستثناء", "استبعاد", "استبعد", "من غير", "بدون",
+        # Egyptian negation of a request: "مش عايز القاهرة" excludes Cairo.
+        "مش عايز", "مش عايزه", "مش عاوز", "مش عاوزه", "مش عايزين",
         "غير", "احذف", "امنع", "شيل", "excluding", "exclude", "except", "without", "remove",
     ),
     ChunkKind.RANK_BY: (
@@ -112,7 +123,9 @@ _MARKERS: dict[ChunkKind, tuple[str, ...]] = {
     ),
     ChunkKind.ORDER: (
         "رتبهم", "رتبها", "رتّبهم", "رتب", "رتّب", "أعد الترتيب", "اعد الترتيب",
-        "sort them", "sort it", "sort", "order them", "reorder", "arrange",
+        "مرتبة", "مرتبه", "مرتّبة", "مرتب", "ترتيبها", "ترتيب",
+        "sort them", "sort it", "sort", "sorted", "order them", "reorder",
+        "arrange", "arranged",
     ),
     ChunkKind.TOP: (
         "الأعلى", "الاعلى", "أعلى", "اعلي", "أكبر", "اكبر", "أفضل", "افضل",
@@ -157,6 +170,10 @@ _MARKERS: dict[ChunkKind, tuple[str, ...]] = {
         "forecast", "predict", "prediction", "extrapolate", "simulate",
         "simulation", "محاكاة", "محاكاه", "لماذا", "why did", "explain why",
         "reason about", "recommend", "توصية", "توصيه", "اكتب تقرير", "write a report",
+        # Actions the Intelligence Center cannot perform. Saying "unsupported"
+        # is honest; answering with a clarification would imply it might.
+        "أرسل", "ارسل", "أرسلها", "ارسلها", "إيميل", "ايميل", "بالبريد",
+        "send", "email", "e-mail", "mail it", "forward",
     ),
     ChunkKind.CONJ: ("بالإضافة", "بالاضافة", "كذلك", "كمان", "ثم", "also", "then", "plus", "and"),
     ChunkKind.AGG: (
@@ -214,6 +231,23 @@ _STOPWORDS = frozenset(
         "نفسه", "نفسها", "التحليل", "تحليل", "analysis", "same", "بدل", "بدلا",
         "بدلاً", "instead", "replace", "خليها", "خلي", "حولها", "غيرها",
         "over", "past", "during", "last", "previous", "خلال", "مدار",
+        # Normalized spellings and light verbs: "كم مهمة تم تنفيذها" asks for a
+        # count, the verb carries no field meaning.
+        "علي", "الى", "التي", "تم", "تنفيذ", "تنفيذها", "نفذت", "شارك", "شاركو",
+        "المقدمه", "المقدمة", "كام", "قد", "ايه", "إيه",
+        "was", "were", "done", "performed", "executed", "carried",
+        "took", "take", "taken", "part", "delivered", "provided", "given",
+        "recorded", "reported",
+        # Attributive modifiers and quantifiers. "المهام المنفذة" and "المهام كلها"
+        # modify the measure they follow; they are not branch/category values and
+        # must never trigger an entity lookup.
+        "المنفذة", "المنفذه", "المنفذ", "المنفذون", "المنفذين", "منفذة", "منفذه",
+        "العاملة", "العامله", "العاملين", "موزعين", "موزعون", "موزعة", "موزعه",
+        "موزع", "توزيعها", "كلها", "كله", "جميعها", "على حدة", "حده", "حدها",
+        "بالتفصيل", "تفصيل", "عندنا", "لدينا", "المختلفة", "المختلفه", "مختلف",
+        "المسجلة", "المسجله", "الفعلية", "الفعلية", "الإجمالية", "الاجمالية",
+        "الخاصة بنا", "المتاحة", "المتاحه", "الحالية", "الحاليه",
+        "عايز", "عايزة", "عايزه", "عاوز", "عاوزه", "عايزين", "مش",
     }
 )
 
@@ -311,6 +345,49 @@ def classify(normalized, tokens: list[Token], catalog: SemanticCatalog) -> list[
             position += size
             continue
 
+        # 3b. Arabic writes the conjunction glued to the next word
+        #     ("ولكل تصنيف نشاط"). Retrying without it is what makes the marker
+        #     and alias tables reach the word inside a coordinated clause,
+        #     instead of inventing one rule per conjunction.
+        if token.is_word and token.text.startswith("و") and len(token.text) > 2:
+            stripped = _with_word(tokens, position, token.text[1:])
+            hit = _pick_candidate(
+                catalog.candidates_at(stripped, position), chunks, catalog
+            )
+            if hit is not None:
+                spec = catalog.field(hit.field_id)
+                if spec is not None:
+                    chunks.append(
+                        Chunk(
+                            kind=_chunk_kind_for(spec),
+                            text=normalized.original_slice(hit.start, hit.end),
+                            start=hit.start,
+                            end=hit.end,
+                            token_start=hit.token_start,
+                            token_end=hit.token_end,
+                            payload=hit.field_id,
+                            confidence=hit.confidence,
+                        )
+                    )
+                    position = hit.token_end
+                    continue
+            marker = match_marker(stripped, position)
+            if marker is not None:
+                kind, canonical, size = marker
+                window = stripped[position : position + size]
+                chunks.append(
+                    Chunk(
+                        kind=kind,
+                        text=normalized.original_slice(window[0].start, window[-1].end),
+                        start=window[0].start,
+                        end=window[-1].end,
+                        token_start=position,
+                        token_end=position + size,
+                    )
+                )
+                position += size
+                continue
+
         # 4. Numbers, used for Top-N and for values.
         if token.is_number:
             chunks.append(_chunk(ChunkKind.NUMBER, normalized, token, token.text))
@@ -333,6 +410,13 @@ def classify(normalized, tokens: list[Token], catalog: SemanticCatalog) -> list[
 
         position += 1
     return chunks
+
+
+def _with_word(tokens: list[Token], position: int, text: str) -> list[Token]:
+    """The token stream with one word rewritten, positions preserved."""
+    rewritten = list(tokens)
+    rewritten[position] = replace(tokens[position], text=text)
+    return rewritten
 
 
 def _pick_candidate(hits, emitted: list, catalog: SemanticCatalog):
@@ -402,6 +486,24 @@ def _chunk_kind_for(spec) -> ChunkKind:
     return ChunkKind.BLOCKED
 
 
+RECORDS_TERMS = (
+    "قاعدة البيانات",
+    "قاعده البيانات",
+    "السجلات الخام",
+    "سجلات خام",
+    "كل السجلات",
+    "raw rows",
+    "raw records",
+    "the whole database",
+)
+
+
+def asks_for_records(text: str) -> bool:
+    """True when the sentence asks to see stored rows, not an aggregate."""
+    folded = fold(text)
+    return any(fold(term) in folded for term in RECORDS_TERMS)
+
+
 def aggregation_hint(text: str) -> str | None:
     return AGG_HINTS.get(fold(text))
 
@@ -417,5 +519,6 @@ __all__ = [
     "aggregation_hint",
     "classify",
     "is_stopword",
+    "asks_for_records",
     "match_marker",
 ]

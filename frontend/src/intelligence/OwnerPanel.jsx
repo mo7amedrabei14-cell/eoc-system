@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import intelligenceApi from './api';
+import './intelligenceFields.css';
 import { SPRING_SNAP, TAB_PAGE } from '../motion/tokens';
 import EocSelect from '../components/EocSelect';
 import BusinessGlossaryPanel from './BusinessGlossaryPanel';
@@ -13,6 +14,7 @@ import {
   IconTable,
   IconSliders,
   IconLayers,
+  IconField,
 } from './intelIcons';
 
 const T = {
@@ -63,19 +65,45 @@ const T = {
     googleConnected: 'بيانات اعتماد Google محفوظة',
     googleNotConnected: 'لم تُحفظ بيانات اعتماد Google',
     googleOperationalNote: 'حفظ الاعتماد لا يثبت أن الاتصال ما زال صالحًا أو أن المصدر يعمل.',
-    llmDiagnostics: 'تشخيص نموذج اللغة',
-    llmProvider: 'المزوّد المستخدم',
-    llmModel: 'النموذج',
-    llmStatus: 'الحالة',
-    llmLastSuccess: 'آخر نجاح',
-    llmLatency: 'زمن الطلب',
-    llmError: 'آخر خطأ',
-    llmTokenUsage: 'استخدام الرموز',
-    llmTokensUnavailable: 'غير متاح من المزوّد',
-    llmUnconfigured: 'غير مهيأ',
-    llmNotTested: 'لم يُختبر بعد',
-    llmOperational: 'نجاح مُثبت',
-    llmFallback: 'استخدام القواعد الاحتياطية',
+    nluDiagnostics: 'تشخيص المحلل اللغوي الحتمي',
+    nluEngine: 'المحرك',
+    nluOffline: 'يعمل دون شبكة',
+    nluExternalAi: 'خدمات ذكاء خارجية',
+    nluLastParse: 'آخر تحليل',
+    nluOutcome: 'النتيجة',
+    nluIntent: 'نوع التحليل',
+    nluLatency: 'زمن التحليل',
+    nluCatalog: 'إصدار الكتالوج',
+    nluNoParse: 'لا يوجد تحليل بعد',
+    nluYes: 'نعم',
+    nluNo: 'لا',
+    fields: 'الحقول الدلالية',
+    fieldsIntro:
+      'الحقول المكتشفة من المصدر تبدأ كمسودة. لا يصبح أي حقل بعدًا أو مقياسًا إلا باعتماد المالك، وقرارك يبقى محفوظًا بعد كل مزامنة.',
+    fieldsEmpty: 'لم يُكتشف أي حقل إضافي في النسخة المنشورة.',
+    fieldStatus: 'الحالة',
+    fieldKind: 'النوع المكتشف',
+    fieldDistinct: 'قيم مختلفة',
+    fieldCoverage: 'التغطية',
+    fieldRole: 'الدور الدلالي',
+    fieldAgg: 'عملية التجميع',
+    fieldLabelAr: 'التسمية العربية',
+    fieldLabelEn: 'التسمية الإنجليزية',
+    fieldAliases: 'الأسماء البديلة (مفصولة بفاصلة)',
+    fieldNote: 'ملاحظة المراجعة',
+    fieldAvailable: 'متاح في الأسئلة',
+    fieldUnavailable: 'غير متاح للتحليل',
+    fieldDiscovered: 'مكتشف',
+    approve: 'اعتماد',
+    reject: 'رفض',
+    needsReview: 'يحتاج مراجعة',
+    saveDecision: 'حفظ القرار',
+    roleDimension: 'بعد (تجميع/تصفية)',
+    roleMetric: 'مقياس (رقم)',
+    roleNone: 'بلا دور',
+    aggNone: 'بلا تجميع',
+    fieldsLoaded: 'تم تحميل الحقول المكتشفة.',
+    fieldsSaveFailed: 'لم يُحفظ القرار.',
     pickSheet: 'اختيار جدول من Drive',
     loadingSheets: 'جارٍ تحميل الجداول…',
     sheetSearch: 'بحث بالاسم',
@@ -134,19 +162,45 @@ const T = {
     googleConnected: 'Google credentials stored',
     googleNotConnected: 'Google credentials not stored',
     googleOperationalNote: 'Stored credentials do not confirm that access is still valid or the source is operational.',
-    llmDiagnostics: 'Language model diagnostics',
-    llmProvider: 'Provider used',
-    llmModel: 'Model',
-    llmStatus: 'Status',
-    llmLastSuccess: 'Last success',
-    llmLatency: 'Request latency',
-    llmError: 'Last error',
-    llmTokenUsage: 'Token usage',
-    llmTokensUnavailable: 'Not exposed by provider',
-    llmUnconfigured: 'Not configured',
-    llmNotTested: 'Not tested yet',
-    llmOperational: 'Verified success',
-    llmFallback: 'Rule-based fallback',
+    nluDiagnostics: 'Deterministic parser diagnostics',
+    nluEngine: 'Engine',
+    nluOffline: 'Runs without a network',
+    nluExternalAi: 'External AI services',
+    nluLastParse: 'Last parse',
+    nluOutcome: 'Outcome',
+    nluIntent: 'Analysis type',
+    nluLatency: 'Parse time',
+    nluCatalog: 'Catalog version',
+    nluNoParse: 'No parse yet',
+    nluYes: 'Yes',
+    nluNo: 'No',
+    fields: 'Semantic fields',
+    fieldsIntro:
+      'Columns discovered in the source start as drafts. Nothing becomes a dimension or a measure without an Owner decision, and the decision survives every refresh.',
+    fieldsEmpty: 'No extra fields were discovered in the published snapshot.',
+    fieldStatus: 'Status',
+    fieldKind: 'Discovered type',
+    fieldDistinct: 'Distinct values',
+    fieldCoverage: 'Coverage',
+    fieldRole: 'Semantic role',
+    fieldAgg: 'Aggregation',
+    fieldLabelAr: 'Arabic label',
+    fieldLabelEn: 'English label',
+    fieldAliases: 'Aliases (comma separated)',
+    fieldNote: 'Review note',
+    fieldAvailable: 'Available in questions',
+    fieldUnavailable: 'Not available for analysis',
+    fieldDiscovered: 'Discovered',
+    approve: 'Approve',
+    reject: 'Reject',
+    needsReview: 'Needs review',
+    saveDecision: 'Save decision',
+    roleDimension: 'Dimension (group/filter)',
+    roleMetric: 'Measure (number)',
+    roleNone: 'No role',
+    aggNone: 'No aggregation',
+    fieldsLoaded: 'Discovered fields loaded.',
+    fieldsSaveFailed: 'The decision was not saved.',
     pickSheet: 'Choose a spreadsheet from Drive',
     loadingSheets: 'Loading spreadsheets…',
     sheetSearch: 'Search by name',
@@ -162,6 +216,7 @@ const T = {
 
 const SECTIONS = [
   { id: 'source', icon: IconDatabase },
+  { id: 'fields', icon: IconField },
   { id: 'quality', icon: IconLayers },
   { id: 'audit', icon: IconTable },
   { id: 'glossary', icon: IconSliders },
@@ -190,6 +245,83 @@ export default function OwnerPanel({ lang = 'ar' }) {
     path: '',
     api_key: '',
   });
+
+  // ── semantic field governance ──
+  const [fields, setFields] = useState(null);
+  const [fieldBusy, setFieldBusy] = useState('');
+  const [fieldDraft, setFieldDraft] = useState({});
+
+  const loadFields = useCallback(async () => {
+    try {
+      const payload = await intelligenceApi.owner.fields();
+      setFields(payload);
+      setError('');
+    } catch (err) {
+      setError(err.message || t.loadError);
+    }
+  }, [t.loadError]);
+
+  useEffect(() => {
+    if (section !== 'fields' || fields !== null) return undefined;
+    let active = true;
+    intelligenceApi.owner
+      .fields()
+      .then((payload) => {
+        if (active) setFields(payload);
+      })
+      .catch((err) => {
+        if (active) setError(err.message || t.loadError);
+      });
+    return () => {
+      active = false;
+    };
+  }, [fields, section, t.loadError]);
+
+  const draftFor = (field) => ({
+    status: field.status,
+    role: field.role || '',
+    aggregation: field.aggregation || '',
+    label_ar: field.label_ar || '',
+    label_en: field.label_en || '',
+    unit: field.unit || '',
+    aliases: Array.isArray(field.aliases) ? field.aliases.join('، ') : '',
+    review_note: field.review_note || '',
+    ...(fieldDraft[field.field_id] || {}),
+  });
+
+  const editDraft = (field, changes) =>
+    setFieldDraft((current) => ({
+      ...current,
+      [field.field_id]: { ...draftFor(field), ...changes },
+    }));
+
+  const saveField = async (field) => {
+    const draft = draftFor(field);
+    setFieldBusy(field.field_id);
+    try {
+      await intelligenceApi.owner.updateField(field.field_id, {
+        status: draft.status,
+        role: draft.role,
+        aggregation: draft.aggregation,
+        label_ar: draft.label_ar,
+        label_en: draft.label_en,
+        unit: draft.unit,
+        aliases: draft.aliases.split(/[،,\n]/).map((item) => item.trim()).filter(Boolean),
+        review_note: draft.review_note,
+      });
+      setNotice(t.fieldsLoaded);
+      setFieldDraft((current) => {
+        const next = { ...current };
+        delete next[field.field_id];
+        return next;
+      });
+      await loadFields();
+    } catch (err) {
+      setError(err.message || t.fieldsSaveFailed);
+    } finally {
+      setFieldBusy('');
+    }
+  };
 
   const applyOverview = useCallback((payload) => {
     setOverview(payload);
@@ -412,17 +544,8 @@ export default function OwnerPanel({ lang = 'ar' }) {
   const quality = overview?.quality || {};
   const setup = overview?.setup || [];
   const googleCredentialStored = overview?.source?.kind === 'google_sheets' && Boolean(overview?.source?.has_secret);
-  const llm = overview?.llm || {};
-  const llmStatusLabel = llm.connection_status === 'operational'
-    ? t.llmOperational
-    : llm.connection_status === 'fallback'
-      ? t.llmFallback
-      : llm.connection_status === 'not_tested'
-        ? t.llmNotTested
-        : t.llmUnconfigured;
-  const llmTokenUsage = llm.token_usage
-    ? Object.entries(llm.token_usage).map(([key, value]) => `${key}: ${value}`).join(' · ')
-    : t.llmTokensUnavailable;
+  const analyzer = overview?.nlu || {};
+  const lastParse = analyzer.last_parse || {};
   const selectedTabs = form.required_tabs || [];
 
   return (
@@ -836,38 +959,200 @@ export default function OwnerPanel({ lang = 'ar' }) {
                   </div>
                 )}
               </div>
+              {/* The analyzer is a deterministic parser. There is no provider,
+                  model or token budget to report, and the panel says so instead
+                  of advertising a capability the product does not have. */}
               <div className="intel-surface intel-surface--pad">
                 <div className="intel-section">
-                  <div className="intel-section__title">{t.llmDiagnostics}</div>
-                  <span className={`intel-pill ${llm.connection_status === 'operational' ? 'intel-pill--ok' : 'intel-pill--neutral'}`}>
-                    {llmStatusLabel}
-                  </span>
+                  <div className="intel-section__title">{t.nluDiagnostics}</div>
+                  <span className="intel-pill intel-pill--ok">{t.nluEngine}</span>
                 </div>
                 <div className="intel-quality-row">
-                  <span>{t.llmProvider}</span>
-                  <strong dir="ltr">{llm.provider || t.none}</strong>
+                  <span>{t.nluEngine}</span>
+                  <strong dir="ltr">{analyzer.engine || 'deterministic-nlu'}</strong>
                 </div>
                 <div className="intel-quality-row">
-                  <span>{t.llmModel}</span>
-                  <strong dir="ltr">{llm.model || t.none}</strong>
+                  <span>{t.nluOffline}</span>
+                  <span>{analyzer.offline_capable === false ? t.nluNo : t.nluYes}</span>
                 </div>
                 <div className="intel-quality-row">
-                  <span>{t.llmLastSuccess}</span>
-                  <span>{llm.last_success_at ? String(llm.last_success_at).slice(0, 19).replace('T', ' ') : t.none}</span>
+                  <span>{t.nluExternalAi}</span>
+                  <span>{analyzer.external_ai_used ? t.nluYes : t.nluNo}</span>
                 </div>
                 <div className="intel-quality-row">
-                  <span>{t.llmLatency}</span>
-                  <span>{llm.last_latency_ms == null ? '—' : `${llm.last_latency_ms}ms`}</span>
+                  <span>{t.nluLastParse}</span>
+                  <span>{lastParse.outcome ? `${lastParse.outcome} · ${lastParse.intent || ''}` : t.nluNoParse}</span>
                 </div>
                 <div className="intel-quality-row">
-                  <span>{t.llmError}</span>
-                  <code dir="ltr">{llm.last_error_code || '—'}</code>
+                  <span>{t.nluLatency}</span>
+                  <span dir="ltr">{lastParse.elapsed_ms == null ? '—' : `${lastParse.elapsed_ms}ms`}</span>
                 </div>
                 <div className="intel-quality-row">
-                  <span>{t.llmTokenUsage}</span>
-                  <span dir="ltr">{llmTokenUsage}</span>
+                  <span>{t.nluCatalog}</span>
+                  <span dir="ltr">{lastParse.catalog_version == null ? '—' : lastParse.catalog_version}</span>
                 </div>
               </div>
+            </div>
+          )}
+
+          {section === 'fields' && (
+            <div className="intel-surface intel-surface--pad">
+              <div className="intel-section">
+                <div className="intel-section__title">{t.fields}</div>
+                <div className="intel-band__actions">
+                  <span className="intel-section__meta">{fields?.fields?.length || 0}</span>
+                  <button type="button" className="btn btn-ghost" onClick={loadFields}>
+                    <IconRefresh />
+                    {t.refresh}
+                  </button>
+                </div>
+              </div>
+              <p className="intel-section__meta">{t.fieldsIntro}</p>
+              {!fields?.fields?.length ? (
+                <p className="intel-empty__copy">{t.fieldsEmpty}</p>
+              ) : (
+                <div className="intel-fields">
+                  {fields.fields.map((field) => {
+                    const draft = draftFor(field);
+                    const busy = fieldBusy === field.field_id;
+                    return (
+                      <article key={field.field_id} className="intel-fields__card" data-status={field.status}>
+                        <header className="intel-fields__head">
+                          <div className="intel-fields__ident">
+                            <strong>{field.label_ar || field.header}</strong>
+                            <code dir="ltr">{field.field_id}</code>
+                          </div>
+                          <div className="intel-fields__badges">
+                            <span className={`intel-pill ${field.status === 'approved' ? 'intel-pill--ok' : field.status === 'rejected' ? 'intel-pill--warn' : 'intel-pill--neutral'}`}>
+                              {field.status}
+                            </span>
+                            <span className={`intel-pill ${field.available_for_analysis ? 'intel-pill--ok' : 'intel-pill--neutral'}`}>
+                              {field.available_for_analysis ? t.fieldAvailable : t.fieldUnavailable}
+                            </span>
+                          </div>
+                        </header>
+
+                        <dl className="intel-fields__meta">
+                          <div><dt>{t.fieldKind}</dt><dd dir="ltr">{field.kind}</dd></div>
+                          <div><dt>{t.fieldDistinct}</dt><dd dir="ltr">{field.distinct_count}</dd></div>
+                          <div><dt>{t.fieldCoverage}</dt><dd dir="ltr">{Math.round((field.coverage || 0) * 100)}%</dd></div>
+                          <div><dt>{t.fieldDiscovered}</dt><dd dir="ltr">{field.rows}</dd></div>
+                        </dl>
+
+                        <div className="intel-fields__form">
+                          <label>
+                            <span>{t.fieldStatus}</span>
+                            <select
+                              className="intel-fields__control"
+                              value={draft.status}
+                              onChange={(event) => editDraft(field, { status: event.target.value })}
+                            >
+                              {(fields.allowed?.statuses || [field.status]).map((value) => (
+                                <option key={value} value={value}>{value}</option>
+                              ))}
+                            </select>
+                          </label>
+                          <label>
+                            <span>{t.fieldRole}</span>
+                            <select
+                              className="intel-fields__control"
+                              value={draft.role}
+                              onChange={(event) => editDraft(field, { role: event.target.value })}
+                            >
+                              <option value="">{t.roleNone}</option>
+                              <option value="dimension">{t.roleDimension}</option>
+                              <option value="metric">{t.roleMetric}</option>
+                            </select>
+                          </label>
+                          <label>
+                            <span>{t.fieldAgg}</span>
+                            <select
+                              className="intel-fields__control"
+                              value={draft.aggregation}
+                              onChange={(event) => editDraft(field, { aggregation: event.target.value })}
+                            >
+                              <option value="">{t.aggNone}</option>
+                              {(fields.allowed?.aggregations || []).map((value) => (
+                                <option key={value} value={value}>{value}</option>
+                              ))}
+                            </select>
+                          </label>
+                          <label>
+                            <span>{t.fieldLabelAr}</span>
+                            <input
+                              className="intel-fields__control"
+                              value={draft.label_ar}
+                              maxLength={80}
+                              onChange={(event) => editDraft(field, { label_ar: event.target.value })}
+                            />
+                          </label>
+                          <label>
+                            <span>{t.fieldLabelEn}</span>
+                            <input
+                              className="intel-fields__control"
+                              dir="ltr"
+                              value={draft.label_en}
+                              maxLength={80}
+                              onChange={(event) => editDraft(field, { label_en: event.target.value })}
+                            />
+                          </label>
+                          <label>
+                            <span>{t.fieldAliases}</span>
+                            <input
+                              className="intel-fields__control"
+                              value={draft.aliases}
+                              onChange={(event) => editDraft(field, { aliases: event.target.value })}
+                            />
+                          </label>
+                          <label className="intel-fields__wide">
+                            <span>{t.fieldNote}</span>
+                            <input
+                              className="intel-fields__control"
+                              value={draft.review_note}
+                              maxLength={240}
+                              onChange={(event) => editDraft(field, { review_note: event.target.value })}
+                            />
+                          </label>
+                        </div>
+
+                        <footer className="intel-fields__actions">
+                          <button
+                            type="button"
+                            className="btn btn-ghost"
+                            disabled={busy}
+                            onClick={() => editDraft(field, { status: 'approved', role: draft.role || 'dimension' })}
+                          >
+                            <IconCheck />
+                            {t.approve}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-ghost"
+                            disabled={busy}
+                            onClick={() => editDraft(field, { status: 'rejected' })}
+                          >
+                            <IconAlert />
+                            {t.reject}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            disabled={busy}
+                            onClick={() => saveField(field)}
+                          >
+                            {busy ? t.saving : t.saveDecision}
+                          </button>
+                          {field.reviewed_by ? (
+                            <span className="intel-section__meta">
+                              {field.reviewed_by} · {String(field.reviewed_at).slice(0, 16).replace('T', ' ')}
+                            </span>
+                          ) : null}
+                        </footer>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 

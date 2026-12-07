@@ -83,6 +83,11 @@ def is_followup(plan: CanonicalPlan, previous: CanonicalPlan, chunks) -> bool:
             ChunkKind.ORDER_DESC,
         }
     )
+    # "في القاهرة" and "حسب الفرع" name no measure of their own: they refine
+    # the analysis on screen. Naming a measure of its own is what makes a
+    # sentence a new question, not the absence of a cue word.
+    if not names_metric and (names_dimension or plan.filters):
+        return bool(previous.metrics)
     if not names_metric and not names_dimension:
         text_cue = plan.question.strip().lower()
         cued = text_cue.startswith(_CONTINUATION_PREFIXES) or any(
@@ -110,6 +115,9 @@ def apply_context(plan: CanonicalPlan, previous: CanonicalPlan, *, chunks) -> No
 
     if not plan.metrics:
         plan.metrics = list(previous.metrics)
+    elif previous.metrics and any(chunk.kind is ChunkKind.CONJ for chunk in chunks):
+        # "وكمان المشاركين" adds a measure to the one being viewed.
+        plan.metrics = list(dict.fromkeys([*previous.metrics, *plan.metrics]))
 
     names_own_dimension = any(chunk.kind is ChunkKind.DIMENSION for chunk in chunks)
     if not plan.group_by and not names_own_dimension:
@@ -135,9 +143,18 @@ def apply_context(plan: CanonicalPlan, previous: CanonicalPlan, *, chunks) -> No
     ):
         if plan.group_by:
             plan.intent = previous.intent
+    if plan.intent is Intent.AGGREGATE and plan.group_by and _ordering(chunks):
+        plan.intent = Intent.RANK
     if plan.top_n is None and previous.top_n is not None and plan.intent is Intent.RANK:
         if plan.order == "desc":
             plan.top_n = previous.top_n
+
+
+def _ordering(chunks) -> bool:
+    return any(
+        chunk.kind in (ChunkKind.ORDER, ChunkKind.ORDER_ASC, ChunkKind.ORDER_DESC)
+        for chunk in chunks
+    )
 
 
 def exclusion_target(previous: CanonicalPlan) -> str | None:
@@ -369,9 +386,10 @@ def resolve_followup_plan(
         chunk.kind in analytic for chunk in chunks
     ):
         return None
-    # A continuation keeps the analysis it continues. A sentence that brings its
-    # own metric is a new question.
-    if plan.metrics != previous.metrics:
+    # A continuation keeps the analysis it continues. Adding a measure
+    # ("وكمان المشاركين") extends it; naming a different one instead of it
+    # replaces the analysis and is therefore a new question.
+    if plan.metrics and previous.metrics and not set(previous.metrics) <= set(plan.metrics):
         return None
     # A period comparison needs a period to compare against; inventing one would
     # answer a different question.
@@ -379,7 +397,13 @@ def resolve_followup_plan(
         return None
     # Inheriting everything and adding nothing means the sentence was not a
     # continuation of this analysis; the caller treats it as a new question.
+    if not cued and not filters_changed and _ordering(chunks) and not plan.group_by:
+        return None
     unchanged = (
+        _ordering(chunks)
+        and plan.order == previous.order
+        and plan.intent == previous.intent
+    ) or (
         plan.metrics == previous.metrics
         and plan.group_by == previous.group_by
         and [item.to_v1() for item in plan.filters]
@@ -389,6 +413,7 @@ def resolve_followup_plan(
         and plan.order == previous.order
         and plan.comparison == previous.comparison
         and plan.intent == previous.intent
+        and not _ordering(chunks)
     )
     if unchanged:
         return None

@@ -48,47 +48,6 @@ def _default_sqlite_path() -> str:
     )
 
 
-def _llm_provider() -> str:
-    return _env("INTELLIGENCE_LLM_PROVIDER") or _env("AI_PROVIDER")
-
-
-def groq_api_key() -> str:
-    """The key that may be used for Groq-backed capabilities (LLM and voice).
-
-    ``GROQ_API_KEY`` always wins. ``INTELLIGENCE_LLM_API_KEY`` is a *shared*
-    key name: when no provider is configured it is used for Gemini, so it must
-    only be treated as a Groq credential when the installation explicitly
-    selects Groq (for the LLM or for voice transcription). Keeping this rule in
-    one place is what makes the voice status and the voice client agree.
-    """
-    explicit = _env("GROQ_API_KEY")
-    if explicit:
-        return explicit
-    provider = (_llm_provider() or "").strip().lower()
-    voice_provider = _env("INTELLIGENCE_VOICE_TRANSCRIPTION_PROVIDER").strip().lower()
-    if provider == "groq" or voice_provider == "groq":
-        return _env("INTELLIGENCE_LLM_API_KEY")
-    return ""
-
-
-def _llm_model() -> str:
-    explicit = _env("INTELLIGENCE_LLM_MODEL")
-    if explicit:
-        return explicit
-
-    provider = _llm_provider().lower()
-    if provider == "groq":
-        return _env("GROQ_MODEL", "openai/gpt-oss-20b")
-    if provider == "anthropic" or (
-        provider in ("", "auto")
-        and not (_env("GEMINI_API_KEY") or _env("INTELLIGENCE_LLM_API_KEY"))
-    ):
-        return _env("CLAUDE_MODEL")
-    if provider in ("", "auto", "gemini"):
-        return _env("GEMINI_MODEL")
-    return ""
-
-
 @dataclass
 class EngineSettings:
     """Runtime limits. Defaults are conservative for shared/on-prem hosts."""
@@ -124,30 +83,11 @@ class EngineSettings:
         default_factory=lambda: _env_int("INTELLIGENCE_DASHBOARD_CACHE_ENTRIES", 128)
     )
 
-    # ── voice transcription ──
-    # "groq" uses the already-configured Groq account (audio is sent only for
-    # the duration of one transcription request and never stored). "disabled"
-    # keeps audio on the device only, and the UI then reports that voice input is
-    # unavailable instead of pretending it worked.
-    voice_transcription_provider: str = field(
-        default_factory=lambda: (
-            _env("INTELLIGENCE_VOICE_TRANSCRIPTION_PROVIDER")
-            or ("groq" if groq_api_key() else "disabled")
-        ).lower()
+    # ── outbound HTTP for the source connector (Google Sheets OAuth/refresh) ──
+    # Named after what it measures. The analyzer itself makes no outbound call.
+    source_http_timeout_s: float = field(
+        default_factory=lambda: _env_float("INTELLIGENCE_SOURCE_HTTP_TIMEOUT_S", 20.0)
     )
-    voice_transcription_model: str = field(
-        default_factory=lambda: _env(
-            "INTELLIGENCE_VOICE_TRANSCRIPTION_MODEL", "whisper-large-v3"
-        )
-    )
-    voice_max_audio_bytes: int = field(
-        default_factory=lambda: _env_int("INTELLIGENCE_VOICE_MAX_BYTES", 8 * 1024 * 1024)
-    )
-
-    # ── LLM ──
-    llm_provider: str = field(default_factory=_llm_provider)
-    llm_model: str = field(default_factory=_llm_model)
-    llm_timeout_s: float = field(default_factory=lambda: _env_float("INTELLIGENCE_LLM_TIMEOUT_S", 20.0))
 
     # ── source scheduling ──
     sync_hour_local: int = field(default_factory=lambda: _env_int("INTELLIGENCE_SYNC_HOUR", 8))
@@ -185,8 +125,8 @@ class EngineSettings:
             "stale_after_hours": self.stale_after_hours,
             "max_rows": self.max_rows,
             "query_timeout_ms": self.query_timeout_ms,
-            "llm_provider": self.llm_provider or "auto",
-            "llm_model": self.llm_model or "auto",
+            "analysis_engine": "deterministic_nlu",
+            "external_ai_used": False,
             "sync_hour_local": self.sync_hour_local,
             "google_oauth_configured": self.google_oauth_configured(),
             "secret_store_configured": self.secret_store_configured(),
@@ -194,20 +134,7 @@ class EngineSettings:
             "encryption_key_rotation_pending": bool(self.encryption_key_previous),
             "scheduler_configured": bool(self.scheduler_secret),
             "sqlite_fallback_allowed": self.allow_sqlite_fallback,
-            "voice_transcription": self.voice_transcription_status(),
-        }
-
-    def voice_transcription_status(self) -> dict:
-        """Public capability summary. Never includes the provider key."""
-        provider = self.voice_transcription_provider or "disabled"
-        configured = provider == "groq" and bool(groq_api_key())
-        return {
-            "provider": provider,
-            "model": self.voice_transcription_model if configured else "",
-            "available": configured,
-            "max_bytes": self.voice_max_audio_bytes,
-            "transmits_audio_externally": provider == "groq",
-            "requires_external_consent": provider == "groq",
+            "speech_input": "unavailable",
         }
 
 

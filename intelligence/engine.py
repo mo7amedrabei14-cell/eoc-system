@@ -239,42 +239,6 @@ def _planner_nonexecution_answer(plan: dict, language: str) -> dict:
     }
 
 
-def _provider_unavailable_answer(plan: dict, language: str) -> dict:
-    message = (
-        "خدمة التخطيط غير متاحة الآن. احتُفظ بالخطة والسياق كما هما؛ أعد المحاولة للمتابعة."
-        if language != "en"
-        else "The planning service is unavailable. Your plan and context were preserved; retry to continue."
-    )
-    return {
-        "status": Status.PROVIDER_UNAVAILABLE.value,
-        "planner_status": plan.get("status"),
-        "message": message,
-        "retryable": True,
-        "metrics": {},
-        "rows": [],
-        "series": [],
-        "comparison": None,
-        "plan": plan,
-        "planner_plan": plan,
-        "analyses": [
-            {
-                "id": item["id"],
-                "intent": item["intent"],
-                "plan": item,
-                "result": None,
-            }
-            for item in plan.get("analyses", [])
-        ],
-        "clarifications": [item["question"] for item in plan.get("clarifications", [])],
-        "clarification_details": plan.get("clarifications", []),
-        "unsupported_items": plan.get("unsupported_items", []),
-        "provenance": None,
-        "warnings": [],
-        "visualization": "none",
-        "interpretation": "",
-    }
-
-
 def _planner_execution_answer(plan: dict, analyses: list[dict], language: str) -> dict:
     statuses = [
         Status(item["result"]["status"])
@@ -542,9 +506,10 @@ class IntelligenceEngine:
         else:
             nlu_status = {
                 "engine": "deterministic-nlu",
-                "provider": getattr(self.interpreter, "key", "none"),
-                "model": None,
-                "network_used": False,
+                "external_ai_used": False,
+                "external_model_requests": 0,
+                "offline_capable": True,
+                "database_adapter_io": True,
                 "configured": True,
             }
         return {
@@ -572,9 +537,6 @@ class IntelligenceEngine:
                 "datasets": list(self.registry.datasets),
             },
             "nlu": nlu_status,
-            # Kept for clients that already read this key; the value now describes
-            # the deterministic analyzer, which has no external provider.
-            "llm": nlu_status,
             "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
 
@@ -983,12 +945,8 @@ class IntelligenceEngine:
                 }
 
         report_progress("validating")
-        input_filter_unsupported = (
-            []
-            if provider_key == "provider_unavailable"
-            else _append_api_filters(plan_dict, filters)
-        )
-        if filters and provider_key != "provider_unavailable":
+        input_filter_unsupported = _append_api_filters(plan_dict, filters)
+        if filters:
             plan_dict = validate_structured_plan(plan_dict, catalog)
         if input_filter_unsupported:
             plan_dict["status"] = "unsupported"
@@ -1004,9 +962,7 @@ class IntelligenceEngine:
         context_used = current_plan is not None
         prepared = []
         local_unsupported = []
-        if provider_key == "provider_unavailable":
-            prepared = []
-        elif plan_dict["status"] == "ready":
+        if plan_dict["status"] == "ready":
             prepared, local_unsupported = response_to_engine_plans(
                 plan_dict, self.registry, self.settings, language
             )
@@ -1020,9 +976,7 @@ class IntelligenceEngine:
         snapshot = None
         snapshot_info = None
         execution_results = []
-        if provider_key == "provider_unavailable":
-            answer = _provider_unavailable_answer(plan_dict, language)
-        elif plan_dict["status"] == "ready":
+        if plan_dict["status"] == "ready":
             snapshot, snapshot_info = self._snapshot()
             if snapshot is None and not self.registry.has_live_datasets():
                 unavailable = self._no_snapshot(language, intent="ASK")
@@ -1110,26 +1064,20 @@ class IntelligenceEngine:
             user_key=user_key,
             detail={
                 "analysis_count": len(plan_dict.get("analyses", [])),
-                "provider": provider_key,
+                "interpreter": provider_key,
             },
         )
         report_progress("complete", status=answer.get("planner_status") or answer.get("status", ""))
-        model_id = next(
-            (
-                getattr(provider, "model", None)
-                for provider in getattr(self.interpreter, "providers", [])
-                if getattr(provider, "key", None) == provider_key
-            ),
-            None,
-        )
+        # `provider` here is the interpreter identifier, not a remote service:
+        # the deterministic interpreter is the only one that exists. There is no
+        # model id to look up and no fallback chain to report.
         return {
             "answer": answer,
             "conversation_id": conversation_id,
             "interpreter": {
                 "provider": provider_key,
-                "model": model_id,
+                "model": None,
                 "error": provider_error or "",
-                "fallback": provider_key == "heuristic",
                 "context_used": context_used,
             },
             "snapshot": snapshot_info,

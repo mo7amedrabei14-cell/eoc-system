@@ -19,7 +19,6 @@ class Status(str, Enum):
     DATA_CONFLICT = "DATA_CONFLICT"
     UNSUPPORTED_METRIC = "UNSUPPORTED_METRIC"
     SOURCE_UNAVAILABLE = "SOURCE_UNAVAILABLE"
-    PROVIDER_UNAVAILABLE = "PROVIDER_UNAVAILABLE"
 
 
 # Statuses that carry usable numbers. Everything else must be presented as a
@@ -69,11 +68,6 @@ STATUS_COPY = {
         "ar": "مصدر البيانات غير متاح حاليًا، ولا يمكن حساب أي رقم.",
         "en": "The data source is unavailable; no figure can be computed.",
         "tone": "danger",
-    },
-    Status.PROVIDER_UNAVAILABLE: {
-        "ar": "خدمة التخطيط غير متاحة الآن؛ احتُفظ بطلبك كما هو ويمكنك إعادة المحاولة.",
-        "en": "The planning service is unavailable; your request was preserved and can be retried.",
-        "tone": "warn",
     },
 }
 

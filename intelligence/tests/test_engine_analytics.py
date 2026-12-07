@@ -379,7 +379,8 @@ def test_status_reports_snapshot_and_engine(engine):
     assert status["registry"]["metrics"] > 5
     assert status["engine"]["engine"] == "sqlite"
     # The analyzer is deterministic: the status proves no provider is involved.
-    assert status["nlu"]["network_used"] is False
+    assert status["nlu"]["external_ai_used"] is False
+    assert status["nlu"]["external_model_requests"] == 0
     assert status["nlu"]["model"] is None
     assert "connection_status" not in status["nlu"]
 

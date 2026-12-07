@@ -1,6 +1,6 @@
 """Core data models shared by every adapter and host integration.
 
-These are intentionally plain dataclasses over dictionaries so that (a) the LLM
+These are intentionally plain dataclasses over dictionaries so that (a) the
 plan contract, (b) the API payloads and (c) the stored JSON are the same shape.
 Every field that reaches SQL is validated against :mod:`intelligence.registry`
 first; nothing here executes anything.
@@ -170,7 +170,7 @@ class Comparison:
 
 @dataclass
 class QueryPlan:
-    """The only thing an LLM is allowed to produce.
+    """The only thing the analyzer is allowed to produce.
 
     A plan names metric ids, dimension ids and filter fields — never SQL, never
     table names. Validation resolves every identifier against the registry.

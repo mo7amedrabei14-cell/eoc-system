@@ -19,9 +19,7 @@
 | `INTELLIGENCE_ENCRYPTION_KEY` | yes for Google OAuth | encrypts the stored refresh token |
 | `INTELLIGENCE_SCHEDULER_SECRET` | yes for automation | authenticates the cron endpoint + signs OAuth state |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_REDIRECT_URI` | yes for Sheets | read-only OAuth |
-| `INTELLIGENCE_LLM_PROVIDER` | no | `gemini` \| `anthropic` \| `none` \| empty (auto) |
-| `INTELLIGENCE_LLM_MODEL` | no | model id |
-| `INTELLIGENCE_LLM_API_KEY` | no | alternative to `GEMINI_API_KEY` |
+| `INTELLIGENCE_SOURCE_HTTP_TIMEOUT_S` | no (20) | timeout for the Sheets connector; the analyzer makes no outbound call |
 | `INTELLIGENCE_QUERY_TIMEOUT_MS` | no (8000) | per-query timeout |
 | `INTELLIGENCE_MAX_ROWS` | no (500) | row cap |
 | `INTELLIGENCE_STALE_AFTER_HOURS` | no (30) | staleness threshold |

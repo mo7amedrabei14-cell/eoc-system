@@ -119,35 +119,8 @@ async function askStream(payload, onProgress, { signal } = {}) {
   return result;
 }
 
-async function transcribeAudio(blob, { language = 'ar', signal, consentExternal = false } = {}) {
-  const headers = {
-    Accept: 'application/json',
-    'Content-Type': (blob && blob.type) || 'audio/webm',
-  };
-  const token = accessToken();
-  if (token) headers.Authorization = `Bearer ${token}`;
-  if (consentExternal) headers['X-Voice-External-Consent'] = 'true';
-  const response = await fetch(
-    `${BASE}${PREFIX}/voice/transcribe?language=${encodeURIComponent(language)}`,
-    { method: 'POST', headers, body: blob, signal }
-  );
-  const text = await response.text();
-  let payload = null;
-  if (text) {
-    try {
-      payload = JSON.parse(text);
-    } catch {
-      payload = { detail: text };
-    }
-  }
-  if (!response.ok) throw new ApiError(response.status, payload);
-  return payload;
-}
-
 export const intelligenceApi = {
   status: () => request('/status'),
-  voiceStatus: () => request('/voice/status'),
-  transcribe: transcribeAudio,
   catalog: (lang = 'ar') => request(`/catalog?lang=${lang}`),
   dashboard: (params) => {
     const search = new URLSearchParams();
@@ -204,6 +177,13 @@ export const intelligenceApi = {
     authorizeUrl: () => request('/owner/google/authorize-url'),
     discovery: (schema = '') =>
       request(`/owner/discovery${schema ? `?schema=${encodeURIComponent(schema)}` : ''}`),
+    // Owner-only semantic catalog: discovered fields and their review state.
+    fields: () => request('/owner/fields'),
+    updateField: (fieldId, payload) =>
+      request(`/owner/fields/${encodeURIComponent(fieldId)}`, {
+        method: 'PATCH',
+        body: payload,
+      }),
   },
 };
 

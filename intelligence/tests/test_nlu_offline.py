@@ -75,15 +75,59 @@ def test_no_socket_is_opened_for_a_multi_turn_conversation(
         assert first["answer"].get("answer") is not None or first["answer"].get("message")
 
 
+PROVIDER_MODULES = (
+    "google.generativeai",
+    "google.generativeai",
+    "groq",
+    "anthropic",
+    "openai",
+    "requests",
+    "httpx",
+    "aiohttp",
+    "socket",
+    "urllib",
+    "urllib3",
+)
+
+
+def _imported_modules(source: str) -> set[str]:
+    """Every module named by an import statement, not by prose or a dict key."""
+    import ast
+
+    found: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            found.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            found.add(node.module)
+    return found
+
+
 def test_the_analyzer_imports_no_provider_and_needs_no_key():
     import importlib
+    import pkgutil
+
+    # Guard the whole deterministic package, not just the top-level module: a
+    # provider import hidden one layer down would be just as wrong.
+    import intelligence.nlu as nlu_package
+
+    modules = [nlu_package]
+    modules.extend(
+        importlib.import_module(f"intelligence.nlu.{item.name}")
+        for item in pkgutil.iter_modules(nlu_package.__path__)
+    )
+    for module in modules:
+        source = open(module.__file__, encoding="utf-8").read()
+        imported = _imported_modules(source)
+        for imported_module in imported:
+            root = imported_module.split(".")[0]
+            assert root not in PROVIDER_MODULES, (module.__name__, imported_module)
+            assert imported_module not in PROVIDER_MODULES, (module.__name__, imported_module)
 
     module = importlib.import_module("intelligence.nlu.interpreter")
-    source = open(module.__file__, encoding="utf-8").read().lower()
-    for forbidden in ("google.generativeai", "groq", "anthropic", "openai", "requests"):
-        assert forbidden not in source
     diagnostics = module.DeterministicInterpreter(
         registry=None, timezone="Africa/Cairo"
     ).diagnostics()
-    assert diagnostics["network_used"] is False
+    assert diagnostics["external_ai_used"] is False
+    assert diagnostics["external_model_requests"] == 0
     assert diagnostics["model"] is None

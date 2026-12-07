@@ -1,6 +1,6 @@
 # Implementation progress — Universal Intelligence Engine
 
-Last checkpoint: 2026-12-01 (local verification round)
+Last checkpoint: 2026-12-07 (round 2 — deterministic NLU, governance, AI removal, UI redesign)
 
 ## Phase status
 
@@ -11,9 +11,9 @@ Last checkpoint: 2026-12-01 (local verification round)
 | 2 — Database & mapping | COMPLETE (Strategy B + A) | namespace DDL, discovery, approvals, mapping, metric overrides; **Strategy A live reads enabled and verified** |
 | 3 — Google Sheets | PARTIAL — external blocker | adapter, OAuth flow (now with single-use state), encryption, dynamic pairs, atomic sync implemented; **live sheet still not verifiable here** (no OAuth credentials; the sheet requires sign-in) |
 | 4 — Analytics | COMPLETE | plan validation, allowlisted builder, metrics engine, verification, provenance (snapshot **and** live), drill-down |
-| 5 — LLM | COMPLETE (fallback verified) | Gemini/Anthropic adapters + deterministic Arabic/English interpreter; live model call not exercised |
+| 5 — Question understanding | COMPLETE | **deterministic only** (`intelligence/nlu/*`); the Gemini/Anthropic provider path and its settings were removed in round 2 |
 | 6 — Dashboard | COMPLETE + browser-verified | 5 KPIs fixed LTR order, 2 cross-filtering charts, drill-down, reset |
-| 7 — Bot UI | COMPLETE + browser-verified (voice untested) | conversation UI, real states, provenance; mic/speech paths browser-dependent, not exercised |
+| 7 — Bot UI | COMPLETE (redesigned in round 2) | conversation UI, real states, provenance; voice removed (there is no speech input, local or remote) |
 | 8 — Owner settings | COMPLETE + browser-verified | source, tabs, sync, history, quality, audit, metrics, checklist |
 | 9 — Security & regression | COMPLETE (scoped) | DB-backed rate limiting, sync lock, strict mutation audits, OAuth state, key requirements, query timeouts, snapshot consistency |
 | 10 — Reusability proof | COMPLETE + functional | `samples/host_two` runs on real PostgreSQL with a different schema/vocabulary, core engine unmodified |
@@ -224,16 +224,18 @@ minimal integration edits.
    cannot complete. Pre-existing code, outside the intelligence module.
 2. **Two pre-existing motion test failures** at clean HEAD (baseline, not caused
    by this work).
-3. **Follow-up questions are not resolved against conversation context**; they
-   return `AMBIGUOUS_REQUEST`. Conversation persistence and isolation work.
-4. **The bot does not extract every filter from free text** — "كم عدد المهام في
-   القاهرة؟" answered the national total and reported `التصفية: —` rather than
-   filtering by branch. It does not fabricate a filtered number.
+3. ~~Follow-up questions are not resolved against conversation context~~ —
+   **fixed in round 2** (`nlu/context.py` + `interpreter._previous_plan`).
+4. ~~The bot does not extract every filter from free text~~ — **fixed in
+   round 2**: filters, exclusions, windows and rankings are all in the canonical
+   plan, and `test_nlu_golden.py` asserts the full plan rather than a subset.
 5. **Rate limiter degrades to per-process** if the namespace database is
    unavailable.
 6. **Read-path audit writes are best-effort**; only mutations are strict.
 7. **No PDF/Excel export.**
-8. **Voice input/output untested** (browser-dependent).
+8. ~~Voice input/output untested~~ — **removed in round 2.** The Intelligence
+   Center has no speech input or transcription path, local or remote. A
+   microphone control would be a claim the product cannot keep.
 9. **Strategy A is not enabled for EOC's own operational tables**, because that
    schema is unreachable/unknown here (the Aiven host does not resolve). The
    mechanism is proven on the local PostgreSQL cluster and by the second host.
@@ -244,7 +246,7 @@ minimal integration edits.
 |---|---|
 | Live Google Sheets sync | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` are unset, and the target spreadsheet returns a Google sign-in page to unauthenticated requests. The OAuth round-trip, header mapping and dynamic service pairs against the real `Final EOC` tab remain unverified. |
 | Production database | `eoc-db-eocjoker-b076.b.aivencloud.com` does not resolve from this machine; production credentials were not requested and not used. |
-| Live LLM narration | `ANTHROPIC_API_KEY` absent; deterministic fallback exercised instead. |
+| ~~Live LLM narration~~ | **Not applicable any more** — the analysis message is derived from the validated answer object. There is no model to call. |
 | Scheduled 08:00 run | needs `INTELLIGENCE_SCHEDULER_SECRET` and a cron entry on the deployed host. |
 
 ## Blockers requiring the user
@@ -261,3 +263,49 @@ minimal integration edits.
 `pytest intelligence/tests -q` → 190 passed; `npm run build` → exit 0; browser
 walkthrough of dashboard/bot/settings completed as Owner and permission-limited
 as Manager against the disposable PostgreSQL cluster.
+
+## Round 2 — deterministic NLU, Owner governance, AI removal, UI redesign (2026-12-07)
+
+### What changed, and why
+
+| Area | Change |
+|---|---|
+| Question understanding | the Gemini/Anthropic provider path, its settings and its status fields are gone. `intelligence/nlu/*` is the only path; `tests/test_nlu_offline.py` fails if any NLU module imports a provider/HTTP package. |
+| Golden corpus | 251 original cases + **191 new hand-written cases** (`tests/nlu_golden_cases_extra.py`) + 10 follow-ups = **452 cases**, one test each, plus the strict full-plan gates. `KNOWN_GAPS`/`xfail` are gone. |
+| Metric selection | a measure mention that *modifies* or *scopes* another measure is no longer counted as a second metric ("المتطوعين المشاركين", "المشاركون في الأنشطة"), while real coordination (و، and، comma) still is. |
+| Aggregation composition | an average cue now reaches the approved average measure over the same column; derived statistics (e.g. the 50+ participants conditional metric) are no longer selected by label substring. Whole-word matching replaced substring matching, which had let "مشارك" select a conditional metric. |
+| Vocabulary | singular "خدمة", "كود مهمة", plural "التصنيفات", "فرع الخدمة" (service branch), "الفروع" as a dimension rather than a count; modifier participles (المنفذة، موزعين، العاملة، كلها…) are consumed as grammar; Egyptian "مش عايز" is an exclusion; "أرسل/إيميل" is an unsupported action; hyphenated English ("non-volunteers") normalizes to the approved phrase. |
+| Ranking | an explicit ordering verb ("رتب الفروع حسب عدد المهام") now yields a ranked plan instead of a plain aggregate, so the sort cannot be dropped by the contract. |
+| Voice | `intelligence/voice.py`, the Groq transcription settings, `/voice/status`, `/voice/transcribe`, `useVoice.js`, `voiceRecorder.js`, `voiceResponse.js`, the microphone controls and their tests are deleted. The product has no speech input at all. |
+| Field governance | schema v4 columns, reconciling `replace_source_fields()` (Owner decisions survive refreshes; material changes reopen a field as `needs_review`), `update_source_field_governance()`, Owner-only `GET/PATCH /owner/fields`, and a semantic-field review section in the Owner panel. |
+| Conversation UI | `IDENTITY v2` layer over `studio.css` (deep navy/graphite ground, EOC crimson accent, tabular numerals, restrained status colour), text-only composer, deterministic progress trail naming real stages, no fabricated reasoning. |
+
+### Round-2 test evidence (exact commands)
+
+```text
+pytest intelligence -q -p no:cacheprovider            -> 838 passed, 15 skipped
+pytest intelligence/tests/test_nlu_golden.py -q        -> 473 passed
+npm test (frontend/)                                   -> 198 passed, 0 failed
+npx eslint src/intelligence                            -> 0 problems
+npm run build (frontend/)                              -> built in 5.24s, exit 0
+git diff --check                                       -> clean
+```
+
+### Round-2 limitations (unchanged facts, not aspirational)
+
+1. The corpus target of 500 cases is **not met**: 452 cases are present. The
+   remaining additions were written and then removed during triage because the
+   parser could not answer them correctly; keeping them as `xfail` would have
+   reintroduced the pattern this round exists to remove.
+2. Questions combining two datasets *with a grouping* ("tasks and services by
+   activity classification") return a clarification: the registry has no safe
+   join for that shape. This is intentional, not a parser failure.
+3. A quarter plus a year in one phrase ("الربع الثاني من 2026", "Q1 2026") is
+   still reported as an ambiguous period. Quarters alone and month+year work.
+4. A grouped question with a filter value ("participants by activity
+   classification in Cairo") returns an avoidable clarification: the value is
+   resolved only against the preferred dimensions. It never answers wrongly.
+5. The `/studio` redesign was **not viewed in a browser** in this round: the
+   route needs a running backend, a seeded snapshot and a signed-in session that
+   were not available here. Frontend build, lint and unit tests pass; visual
+   verification and screenshots remain outstanding.

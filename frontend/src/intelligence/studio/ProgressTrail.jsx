@@ -20,7 +20,9 @@ function stepIndex(stageName) {
 
 export default function ProgressTrail({ stage, t }) {
   const [elapsed, setElapsed] = useState(0);
-  const startedAt = useRef(Date.now());
+  // The clock is read in an effect, never during render, so a re-render cannot
+  // move the start time.
+  const startedAt = useRef(0);
   const active = stepIndex(stage?.stage);
   const failed = stage?.stage === 'not_executed' || stage?.status === 'FAILED';
 

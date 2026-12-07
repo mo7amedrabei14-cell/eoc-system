@@ -80,21 +80,9 @@ test('askStream reports progress and resolves only with the complete answer', as
   }
 });
 
-test('audio transcription sends external consent only after it is requested', async () => {
-  const originalFetch = globalThis.fetch;
-  const requests = [];
-  globalThis.fetch = async (_url, options) => {
-    requests.push(options);
-    return { ok: true, text: async () => JSON.stringify({ text: 'question' }) };
-  };
-
-  try {
-    const recording = new Blob(['audio'], { type: 'audio/webm' });
-    await intelligenceApi.transcribe(recording, { language: 'ar' });
-    await intelligenceApi.transcribe(recording, { language: 'ar', consentExternal: true });
-    assert.equal(requests[0].headers['X-Voice-External-Consent'], undefined);
-    assert.equal(requests[1].headers['X-Voice-External-Consent'], 'true');
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
+// Speech input was removed with the external transcription service. The client
+// must not expose it at all, not even as a disabled capability.
+test('the intelligence client exposes no speech capability', () => {
+  assert.equal(intelligenceApi.transcribe, undefined);
+  assert.equal(intelligenceApi.voiceStatus, undefined);
 });

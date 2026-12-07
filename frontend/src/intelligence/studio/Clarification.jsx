@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { dimLabel } from './content';
 import { clarificationAnswerText } from '../resultPresentation';
@@ -61,7 +61,7 @@ export default function Clarification({ items, lang, t, onSubmit, disabled, answ
     setError('');
   }, [answered, selected, signature]);
 
-  const submit = useCallback(async () => {
+  const submit = async () => {
     const text = String(value || '').trim();
     if (!text || status === 'sending' || status === 'sent' || disabled) {
       if (!text && status === 'idle') setError(t.clarificationFieldRequired || '');
@@ -89,7 +89,7 @@ export default function Clarification({ items, lang, t, onSubmit, disabled, answ
     }
     setStatus('sent');
     setValue('');
-  }, [dimension, disabled, lang, onSubmit, status, t, value]);
+  };
 
   if (!clarification) return null;
 
@@ -161,7 +161,7 @@ export default function Clarification({ items, lang, t, onSubmit, disabled, answ
             onClick={submit}
             disabled={locked || !value.trim()}
           >
-            {sending ? (t.clarificationSending || t.transcribing) : t.submitClarification}
+            {sending ? t.clarificationSending : t.submitClarification}
           </button>
         </div>
         ) : null}

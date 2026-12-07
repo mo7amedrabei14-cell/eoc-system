@@ -1,0 +1,132 @@
+/* ── semantic field governance (Owner only) ─────────────────────────────────
+   Three states are deliberately distinguishable at a glance: a discovered
+   column, an approved one, and one that is actually available to questions.
+   Nothing here is decoration: the left rule is the approval status. */
+
+.intel-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 0.85rem;
+  margin-top: 0.9rem;
+}
+
+.intel-fields__card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--border, rgba(15, 28, 38, 0.12));
+  border-inline-start: 3px solid rgba(15, 28, 38, 0.2);
+  border-radius: 12px;
+  background: var(--surface, #fff);
+}
+
+.intel-fields__card[data-status='approved'] { border-inline-start-color: #0f6b4c; }
+.intel-fields__card[data-status='rejected'] { border-inline-start-color: #a3201b; }
+.intel-fields__card[data-status='needs_review'] { border-inline-start-color: #8a5a10; }
+
+.intel-fields__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.intel-fields__ident {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.intel-fields__ident strong { font-size: 0.95rem; }
+
+.intel-fields__ident code {
+  font-size: 0.7rem;
+  color: var(--muted, #64737f);
+  word-break: break-all;
+}
+
+.intel-fields__badges {
+  display: flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.intel-fields__meta {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.4rem;
+  margin: 0;
+}
+
+.intel-fields__meta div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding: 0.35rem 0.45rem;
+  border-radius: 8px;
+  background: rgba(15, 28, 38, 0.04);
+}
+
+.intel-fields__meta dt {
+  font-size: 0.62rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted, #64737f);
+}
+
+.intel-fields__meta dd {
+  margin: 0;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.intel-fields__form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.intel-fields__form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+  font-size: 0.7rem;
+  color: var(--muted, #64737f);
+}
+
+.intel-fields__wide { grid-column: 1 / -1; }
+
+.intel-fields__control {
+  width: 100%;
+  min-height: 2.1rem;
+  padding: 0.32rem 0.5rem;
+  border: 1px solid var(--border, rgba(15, 28, 38, 0.16));
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink, #0d1a24);
+  font: inherit;
+  font-size: 0.82rem;
+}
+
+.intel-fields__control:focus-visible {
+  outline: 2px solid #ad1229;
+  outline-offset: 1px;
+}
+
+.intel-fields__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  padding-top: 0.2rem;
+  border-top: 1px solid rgba(15, 28, 38, 0.08);
+}
+
+@media (max-width: 560px) {
+  .intel-fields__meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .intel-fields__form { grid-template-columns: minmax(0, 1fr); }
+}

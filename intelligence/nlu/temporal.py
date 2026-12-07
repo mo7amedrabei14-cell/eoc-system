@@ -86,6 +86,34 @@ _PHRASES: tuple[tuple[str, str], ...] = (
     ("today", "today"),
     ("امس", "yesterday"),
     ("yesterday", "yesterday"),
+    # Egyptian colloquial forms of the same three anchors.
+    ("النهاردة", "today"),
+    ("النهارده", "today"),
+    ("النهاردا", "today"),
+    ("امبارح", "yesterday"),
+    ("امبارحه", "yesterday"),
+    ("الاسبوع ده", "this_week"),
+    ("الاسبوع دا", "this_week"),
+    ("الشهر ده", "this_month"),
+    ("الشهر دا", "this_month"),
+    ("السنة دي", "this_year"),
+    ("السنه دي", "this_year"),
+    ("العام ده", "this_year"),
+    ("الربع الاول", "quarter_1"),
+    ("الربع الأول", "quarter_1"),
+    ("الربع الثاني", "quarter_2"),
+    ("الربع التاني", "quarter_2"),
+    ("الربع الثالث", "quarter_3"),
+    ("الربع الرابع", "quarter_4"),
+    ("الربع الاخير", "quarter_4"),
+    ("first quarter", "quarter_1"),
+    ("second quarter", "quarter_2"),
+    ("third quarter", "quarter_3"),
+    ("fourth quarter", "quarter_4"),
+    ("q1", "quarter_1"),
+    ("q2", "quarter_2"),
+    ("q3", "quarter_3"),
+    ("q4", "quarter_4"),
 )
 
 _RELATIVE_RE = re.compile(
@@ -105,13 +133,25 @@ _NUMBER_WORDS = {
     "eight": 8, "nine": 9, "ten": 10, "fourteen": 14, "twenty": 20, "thirty": 30,
     "سبعة": 7, "ثلاثين": 30, "ثلاثة": 3, "عشرة": 10, "خمسة": 5, "عشرين": 20,
 }
+_QUARTERS = {"quarter_1": 1, "quarter_2": 2, "quarter_3": 3, "quarter_4": 4}
+
+_ENGLISH_MONTHS = {
+    "january": 1, "february": 2, "march": 3, "april": 4, "may": 5, "june": 6,
+    "july": 7, "august": 8, "september": 9, "october": 10, "november": 11, "december": 12,
+    "jan": 1, "feb": 2, "mar": 3, "apr": 4, "jun": 6, "jul": 7, "aug": 8,
+    "sep": 9, "sept": 9, "oct": 10, "nov": 11, "dec": 12,
+}
+
 _COMPARE_MARKERS = {
     "previous_year": (
         "نفس الفترة من العام الماضي", "العام الماضي", "السنة الماضية", "السنة السابقة",
         "same period last year", "previous year", "last year", "year over year", "yoy",
+        "نفس الفترة من العام السابق", "بنفس الفترة من العام السابق",
+        "نفس الفتره من العام السابق", "نفس الفترة من العام اللي فات",
     ),
     "previous_period": (
         "الفترة السابقة", "الفترة اللي فاتت", "الفتره السابقه", "الفترة الماضية",
+        "بالفترة السابقة", "بالفتره السابقه", "للفترة السابقة",
         "الشهر الماضي", "previous period", "previous month", "last month", "period over period",
     ),
 }
@@ -208,6 +248,12 @@ def resolve_preset(preset: str, today: date) -> TemporalSpan | None:
         return TemporalSpan(
             _iso(date(year - 1, 1, 1)), _iso(date(year - 1, 12, 31)), "last_year", granularity="year"
         )
+    if preset in _QUARTERS:
+        quarter = _QUARTERS[preset]
+        first = date(year, (quarter - 1) * 3 + 1, 1)
+        last_month = (quarter - 1) * 3 + 3
+        _, end = _month_window(year, last_month)
+        return TemporalSpan(_iso(first), _iso(end), preset, granularity="range")
     if preset == "last_7_days":
         return TemporalSpan(
             _iso(today - timedelta(days=6)), _iso(today), "last_7_days", granularity="day"
@@ -332,6 +378,20 @@ def _explicit_span(text: str) -> TemporalSpan | None:
     return None
 
 
+def _english_month_span(text: str, today: date) -> TemporalSpan | None:
+    """``november 2026`` / ``in january`` as a calendar month window."""
+    for word, month in _ENGLISH_MONTHS.items():
+        match = re.search(rf"(?<![a-z]){word}(?![a-z])\s*(\d{4})?", text)
+        if not match:
+            continue
+        year = int(match.group(1)) if match.group(1) else today.year
+        start, end = _month_window(year, month)
+        return TemporalSpan(
+            _iso(start), _iso(end), f"month_{month}", match.group(0).strip(), "month"
+        )
+    return None
+
+
 def _single_date(token: str, text: str, *, end: bool) -> date | None:
     token = fold(token)
     if re.fullmatch(r"\d{4}-\d{1,2}-\d{1,2}", token):
@@ -411,7 +471,16 @@ def parse_temporal(text: str, *, today: date | None = None) -> TemporalResult:
             TemporalSpan(relative.start, relative.end, relative.preset, relative.preset, relative.granularity)
         )
         matched.append(relative.preset)
+    month_span = _english_month_span(normalized, today)
+    if month_span is not None:
+        candidates.append(month_span)
+        matched.append(month_span.raw or month_span.granularity)
     explicit = _explicit_span(normalized)
+    if explicit is not None and month_span is not None:
+        # "november 2026" is one month, not a month *and* a year: a bare year
+        # that the named month belongs to is the same window the user named.
+        if explicit.granularity == "year" and explicit.start[:4] == month_span.start[:4]:
+            explicit = None
     if explicit is not None:
         candidates.append(explicit)
         matched.append(explicit.raw or explicit.granularity)
@@ -419,10 +488,17 @@ def parse_temporal(text: str, *, today: date | None = None) -> TemporalResult:
     # Collapse duplicates, then decide. When the sentence both names a window
     # and asks for a comparison, the reference period is the baseline, not a
     # second window: "قارن 2025 بالسنة السابقة" is one window and one comparison.
+    # Two descriptions of the same calendar window are one window: "november"
+    # and "november 2026" must not look like a conflict just because the user
+    # wrote the year as well.
     unique: list[TemporalSpan] = []
+    seen_windows: set[tuple[str, str]] = set()
     for span in candidates:
-        if span not in unique:
-            unique.append(span)
+        key = (span.start, span.end)
+        if key in seen_windows:
+            continue
+        seen_windows.add(key)
+        unique.append(span)
     if comparison and len(unique) > 1:
         explicit = [span for span in unique if span.granularity == "range" or span.raw and _looks_explicit(span.raw)]
         if explicit:

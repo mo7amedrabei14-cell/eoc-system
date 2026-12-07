@@ -97,6 +97,30 @@ def require(capability: str):
     return _dependency
 
 
+def require_owner():
+    """Semantic-catalog governance is an Owner action, not merely "configure".
+
+    The capability is necessary but not sufficient: the host role itself must be
+    an Owner role. This is enforced on the server, so hiding a button is never
+    the only thing standing between an analyst and the catalog.
+    """
+    from intelligence.eoc.host import OWNER_ROLES
+
+    def _dependency(principal: Principal = Depends(current_principal)) -> Principal:
+        role = str(principal.host_role or "").strip().upper()
+        if not principal.can(CAP_CONFIGURE) or role not in OWNER_ROLES:
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "code": "OWNER_ONLY",
+                    "message": "إدارة الحقول الدلالية متاحة للمالك فقط.",
+                },
+            )
+        return principal
+
+    return _dependency
+
+
 def _service():
     try:
         return get_service()
@@ -159,6 +183,19 @@ class MetricToggle(BaseModel):
 
 class ApprovedObjectsRequest(BaseModel):
     objects: list[dict] = Field(default_factory=list)
+
+
+class FieldGovernanceRequest(BaseModel):
+    """One Owner decision about one discovered source field."""
+
+    status: str
+    role: str = ""
+    aggregation: str = ""
+    label_ar: str = ""
+    label_en: str = ""
+    unit: str = ""
+    aliases: list[str] = Field(default_factory=list)
+    review_note: str = ""
 
 
 class BusinessGlossaryDefinitionRequest(BaseModel):
@@ -356,84 +393,10 @@ async def ask_stream(payload: AskRequest, principal: Principal = Depends(require
     )
 
 
-# ─────────────────────────── voice ───────────────────────────
-@router.get("/voice/status")
-def voice_status(principal: Principal = Depends(require(CAP_ANALYZE))):
-    """Whether server-side speech-to-text exists. Never exposes a credential."""
-    service = _service()
-    status = service.settings.voice_transcription_status()
-    return {**status, "browser_recognition": True}
-
-
-@router.post("/voice/transcribe")
-async def voice_transcribe(
-    request: Request,
-    language: str = Query(default="ar", max_length=8),
-    principal: Principal = Depends(require(CAP_ANALYZE)),
-):
-    """Transcribe one recorded clip. The audio is never stored or logged."""
-    from intelligence.voice import (
-        ALLOWED_AUDIO_TYPES,
-        VoiceInputError,
-        VoiceUnavailableError,
-        transcribe,
-    )
-
-    content_type = (request.headers.get("content-type") or "audio/webm").split(";")[0].strip().lower()
-    if content_type not in ALLOWED_AUDIO_TYPES:
-        raise HTTPException(
-            status_code=422,
-            detail={"code": "VOICE_INPUT_INVALID", "message": "Unsupported audio format."},
-        )
-
-    service = _service()
-    voice_status = service.settings.voice_transcription_status()
-    if not voice_status.get("available"):
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "code": "VOICE_TRANSCRIPTION_UNAVAILABLE",
-                "message": "Speech-to-text is not configured on the server.",
-            },
-        )
-    if (
-        voice_status.get("requires_external_consent")
-        and request.headers.get("x-voice-external-consent", "").strip().lower() != "true"
-    ):
-        raise HTTPException(
-            status_code=428,
-            detail={
-                "code": "VOICE_EXTERNAL_CONSENT_REQUIRED",
-                "message": "The recording must be approved for external transcription first.",
-            },
-        )
-    max_bytes = int(getattr(service.settings, "voice_max_audio_bytes", 8 * 1024 * 1024))
-    declared = request.headers.get("content-length")
-    if declared and declared.isdigit() and int(declared) > max_bytes:
-        raise HTTPException(
-            status_code=413,
-            detail={"code": "VOICE_TOO_LARGE", "message": "التسجيل أكبر من الحد المسموح."},
-        )
-    if not service.engine.limiter.allow(f"voice:{principal.subject}"):
-        raise HTTPException(
-            status_code=429,
-            detail={"code": "RATE_LIMITED", "message": "عدد محاولات الصوت كبير جدًا."},
-        )
-    body = await request.body()
-    try:
-        return await asyncio.to_thread(
-            transcribe,
-            service.settings,
-            data=body,
-            content_type=content_type,
-            language=_lang(language),
-        )
-    except VoiceInputError as exc:
-        raise HTTPException(status_code=exc.http_status, detail=exc.to_public()) from exc
-    except VoiceUnavailableError as exc:
-        raise HTTPException(status_code=exc.http_status, detail=exc.to_public()) from exc
-
-
+# ─────────────────────────── drilldown ───────────────────────────
+# There is deliberately no speech route: the Intelligence Center no longer has
+# any audio capability, because transcription could only be performed by a
+# remote service. The interface offers text input only.
 @router.post("/drilldown")
 def drilldown(payload: DrilldownRequest, principal: Principal = Depends(require(CAP_ANALYZE))):
     service = _service()
@@ -708,6 +671,177 @@ def toggle_metric(
     return {"metric_id": metric_id, "enabled": payload.enabled}
 
 
+# ─────────────────────── semantic field governance ───────────────────────
+_FIELD_STATUSES = {"approved", "rejected", "pending", "needs_review", "not_exposed"}
+_FIELD_ROLES = {"dimension", "metric", ""}
+_FIELD_AGGS = {"SUM", "AVG", "MIN", "MAX", "COUNT", "COUNT_DISTINCT"}
+
+
+def _governed_field_payload(field: dict) -> dict:
+    """What the Owner UI may see about one discovered field."""
+    return {
+        "field_id": field["field_id"],
+        "header": field["header"],
+        "kind": field["kind"],
+        "status": field["status"],
+        "reason": field["reason"],
+        "label_ar": field["label_ar"],
+        "label_en": field["label_en"],
+        "role": field["role"],
+        "aggregation": field["aggregation"],
+        "unit": field["unit"],
+        "aliases": field["aliases"],
+        "review_note": field["review_note"],
+        "reviewed_by": field["reviewed_by"],
+        "reviewed_at": field["reviewed_at"],
+        "rows": field["rows"],
+        "non_null": field["non_null"],
+        "distinct_count": field["distinct_count"],
+        "coverage": field["coverage"],
+        # Discovery, approval and availability are three different things and
+        # the interface must be able to show them separately.
+        "discovered": bool(field["field_id"]),
+        "available_for_analysis": bool(
+            field["status"] == "approved"
+            and (
+                field["kind"] == "categorical"
+                or (field["role"] == "metric" and field["aggregation"] in _FIELD_AGGS)
+            )
+        ),
+    }
+
+
+@router.get("/owner/fields")
+def owner_fields(principal: Principal = Depends(require_owner())):
+    """Discovered source fields with their approval state. Owner only."""
+    service = _service()
+    fields = [_governed_field_payload(field) for field in service.repository.source_fields()]
+    counts: dict[str, int] = {}
+    for field in fields:
+        counts[field["status"]] = counts.get(field["status"], 0) + 1
+    return {
+        "fields": fields,
+        "counts": counts,
+        "allowed": {
+            "statuses": sorted(_FIELD_STATUSES),
+            "roles": sorted(_FIELD_ROLES),
+            "aggregations": sorted(_FIELD_AGGS),
+        },
+    }
+
+
+@router.patch("/owner/fields/{field_id}")
+def update_owner_field(
+    field_id: str,
+    payload: FieldGovernanceRequest,
+    principal: Principal = Depends(require_owner()),
+):
+    """Approve, reject or relabel one discovered field. Owner only.
+
+    Every value is validated here, independently of the interface: an approved
+    metric must name an aggregation the registry can execute, an identifier may
+    not become a measure, and labels/aliases are bounded.
+    """
+    service = _service()
+    known = {field["field_id"]: field for field in service.repository.source_fields()}
+    field = known.get(field_id)
+    if field is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "FIELD_NOT_FOUND", "message": "الحقل غير موجود في الكتالوج."},
+        )
+
+    status = str(payload.status or "").strip().lower()
+    if status not in _FIELD_STATUSES:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "INVALID_STATUS", "message": "حالة اعتماد غير صالحة."},
+        )
+    role = str(payload.role or "").strip().lower()
+    if role not in _FIELD_ROLES:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "INVALID_ROLE", "message": "دور دلالي غير صالح."},
+        )
+    aggregation = str(payload.aggregation or "").strip().upper()
+    if aggregation and aggregation not in _FIELD_AGGS:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "INVALID_AGGREGATION", "message": "عملية تجميع غير معتمدة."},
+        )
+
+    label_ar = str(payload.label_ar or "").strip()[:80]
+    label_en = str(payload.label_en or "").strip()[:80]
+    unit = str(payload.unit or "").strip()[:24]
+    review_note = str(payload.review_note or "").strip()[:240]
+    aliases: list[str] = []
+    for raw in payload.aliases[:12]:
+        alias = str(raw or "").strip()[:60]
+        if alias and alias not in aliases:
+            aliases.append(alias)
+
+    if status == "approved":
+        if field["kind"] in ("identifier", "constant"):
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "FIELD_NOT_APPROVABLE",
+                    "message": "لا يمكن اعتماد حقل معرّف أو ثابت كبعد أو مقياس.",
+                },
+            )
+        if role == "metric" and aggregation not in _FIELD_AGGS:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "AGGREGATION_REQUIRED",
+                    "message": "اعتماد مقياس رقمي يتطلب اختيار عملية تجميع صريحة.",
+                },
+            )
+        if not role:
+            role = "dimension"
+        if role == "dimension" and field["kind"] == "numeric":
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "INVALID_ROLE",
+                    "message": "حقل رقمي لا يُعتمد كبعد تصنيفي.",
+                },
+            )
+
+    service.repository.update_source_field_governance(
+        field_id,
+        status=status,
+        role=role,
+        aggregation=aggregation,
+        label_ar=label_ar,
+        label_en=label_en,
+        unit=unit,
+        aliases=aliases,
+        review_note=review_note,
+        reviewed_by=principal.subject,
+    )
+    service.repository.audit(
+        action="owner.field.review",
+        subject=field_id,
+        outcome="SUCCESS",
+        user_key=principal.subject,
+        detail={"status": status, "role": role, "aggregation": aggregation},
+        strict=True,
+    )
+    service.refresh_registry()
+    from intelligence.nlu.catalog import clear_cache as clear_catalog_cache
+
+    clear_catalog_cache()
+    updated = next(
+        (item for item in service.repository.source_fields() if item["field_id"] == field_id),
+        None,
+    )
+    return {
+        "field": _governed_field_payload(updated) if updated else None,
+        "message": "تم حفظ قرار الاعتماد.",
+    }
+
+
 @router.get("/owner/discovery")
 def discovery(schema: str = Query(default=""), principal: Principal = Depends(require(CAP_CONFIGURE))):
     """Read-only inspection of host database objects. Approval is separate."""
@@ -952,7 +1086,7 @@ def google_spreadsheets(
         raise HTTPException(status_code=503, detail=exc.to_public()) from exc
 
     adapter = GoogleDriveAdapter(
-        refresh_token=refresh_token, timeout_s=settings.llm_timeout_s
+        refresh_token=refresh_token, timeout_s=settings.source_http_timeout_s
     )
     return _handle(lambda: adapter.list_spreadsheets(name_contains=q, page_token=page_token))
 

@@ -19,9 +19,9 @@ from intelligence.contract_ids import (
     to_registry_dimension,
     to_registry_metric,
 )
-from intelligence.tests.nlu_golden_cases import CASES, FOLLOW_UPS, KNOWN_GAPS
+from intelligence.tests.nlu_golden_cases import CASES, FOLLOW_UPS, READY
 
-MINIMUM_CASES = 250
+MINIMUM_CASES = 450
 
 
 @pytest.fixture()
@@ -66,8 +66,6 @@ def _analysis(payload):
     ids=[case[0] for case in CASES],
 )
 def test_golden_case(interpreter, catalog, question, outcome, intent, metrics, group_by, filters):
-    if question in KNOWN_GAPS:
-        pytest.xfail(KNOWN_GAPS[question])
     payload = _payload(interpreter, catalog, question)
     assert payload["status"] == outcome, (question, payload)
 
@@ -100,9 +98,6 @@ def test_golden_case(interpreter, catalog, question, outcome, intent, metrics, g
     ids=[f"{case[0]} -> {case[1]}" for case in FOLLOW_UPS],
 )
 def test_golden_follow_up(interpreter, catalog, first, follow_up, metrics, group_by, filters):
-    key = f"{first} -> {follow_up}"
-    if key in KNOWN_GAPS:
-        pytest.xfail(KNOWN_GAPS[key])
     previous = _payload(interpreter, catalog, first)
     updated = resolve_followup_plan(
         follow_up, previous, interpreter.registry, values=interpreter.values
@@ -129,11 +124,6 @@ def test_the_dataset_is_large_enough():
     assert total >= MINIMUM_CASES, total
 
 
-def test_the_known_gaps_are_a_minority_of_the_dataset():
-    """The recorded gaps must stay small and must not grow silently."""
-    total = len(CASES) + len(FOLLOW_UPS)
-    assert len(KNOWN_GAPS) <= total * 0.3, (len(KNOWN_GAPS), total)
-
 
 def test_the_dataset_covers_every_language_and_shape():
     questions = [case[0] for case in CASES]
@@ -146,3 +136,116 @@ def test_the_dataset_covers_every_language_and_shape():
     assert any("\u0627\u0633\u062a\u0628\u0639\u062f" in joined or "excluding" in joined for item in [joined])
     assert any("top " in item for item in questions)
     assert any("2026" in item for item in questions)
+
+
+# ── strict canonical-plan gates ──────────────────────────────────────────────
+# The per-case test above checks which dimensions and metrics appear. These
+# gates check the *whole* emitted plan, so a plan that names the right metric
+# while dropping a filter value, a sort direction or a ranking limit fails.
+from intelligence.tests.nlu_golden_cases import (  # noqa: E402
+    FILTER_CASES,
+    SORT_CASES,
+)
+
+
+def test_every_ready_plan_is_complete(interpreter, catalog):
+    """No ``ready`` plan may carry an unresolved required concept."""
+
+    for case in CASES:
+        question, outcome = case[0], case[1]
+        if outcome != READY:
+            continue
+        payload = _payload(interpreter, catalog, question)
+        assert payload["status"] == "ready", question
+        analysis = _analysis(payload)
+        assert analysis["unresolved_concepts"] in ([], None), (question, analysis)
+        assert analysis["metrics"], (question, analysis)
+        for item in analysis["filters"]:
+            assert item["operator"] in ("in", "not_in", "between"), (question, item)
+            if item["operator"] == "between":
+                assert item["start"] and item["end"], (question, item)
+                assert item["start"] <= item["end"], (question, item)
+            else:
+                assert item["values"], (question, item)
+                assert all(isinstance(value, str) and value for value in item["values"])
+
+
+def test_a_metric_never_disappears(interpreter, catalog):
+    """Every metric the case names must reach the emitted plan, in order."""
+
+    for case in CASES:
+        question, outcome, _intent, metrics = case[0], case[1], case[2], case[3]
+        if outcome != READY or not metrics:
+            continue
+        payload = _payload(interpreter, catalog, question)
+        emitted = tuple(
+            to_registry_metric(item) for item in _analysis(payload)["metrics"]
+        )
+        assert emitted == metrics, (question, emitted, metrics)
+
+
+@pytest.mark.parametrize("question,direction", SORT_CASES, ids=[c[0] for c in SORT_CASES])
+def test_explicit_ordering_is_preserved(interpreter, catalog, question, direction):
+    payload = _payload(interpreter, catalog, question)
+    analysis = _analysis(payload)
+    assert analysis["sort"] is not None, (question, analysis)
+    assert analysis["sort"]["direction"] == direction, (question, analysis)
+    assert to_registry_metric(analysis["sort"]["metric"]) in tuple(
+        to_registry_metric(item) for item in analysis["metrics"]
+    ), (question, analysis)
+
+
+@pytest.mark.parametrize("question,filters", FILTER_CASES, ids=[c[0] for c in FILTER_CASES])
+def test_filter_operator_and_value_are_preserved(interpreter, catalog, question, filters):
+    payload = _payload(interpreter, catalog, question)
+    analysis = _analysis(payload)
+    emitted = tuple(
+        (
+            to_registry_dimension(item["dimension"]),
+            item["operator"],
+            tuple(item.get("values") or ()),
+        )
+        for item in analysis["filters"]
+        if item["operator"] in ("in", "not_in")
+    )
+    assert emitted == filters, (question, emitted, filters)
+
+
+def test_ranking_keeps_top_n_and_scope(interpreter, catalog):
+    payload = _payload(interpreter, catalog, "أعلى 3 فروع من حيث عدد المشاركين والمتطوعين")
+    analysis = _analysis(payload)
+    assert analysis["top_n"] == 3, analysis
+    assert tuple(
+        to_registry_dimension(item) for item in analysis["group_by"]
+    ) == ("branch",), analysis
+    assert analysis["sort"]["direction"] == "desc", analysis
+    assert tuple(
+        to_registry_metric(item) for item in analysis["metrics"]
+    ) == ("participants_total", "volunteers_total"), analysis
+
+
+def test_non_volunteers_is_never_the_volunteer_metric(interpreter, catalog):
+    """The confirmed silent-wrong-answer regression, at plan level."""
+
+    for question in (
+        "non volunteers by branch",
+        "total non volunteers by branch",
+        "عدد غير المتطوعين حسب الفرع",
+        "إجمالي غير المتطوعين لكل فرع",
+    ):
+        payload = _payload(interpreter, catalog, question)
+        analysis = _analysis(payload)
+        metrics = tuple(to_registry_metric(item) for item in analysis["metrics"])
+        assert "non_volunteers_total" in metrics, (question, metrics)
+        assert "volunteers_total" not in metrics, (question, metrics)
+
+
+def test_services_by_category_uses_the_service_category(interpreter, catalog):
+    payload = _payload(interpreter, catalog, "sum of عدد الخدمات by category")
+    analysis = _analysis(payload)
+    assert tuple(
+        to_registry_dimension(item) for item in analysis["group_by"]
+    ) == ("service_category",), analysis
+    assert tuple(
+        to_registry_metric(item) for item in analysis["metrics"]
+    ) == ("service_counts_total",), analysis

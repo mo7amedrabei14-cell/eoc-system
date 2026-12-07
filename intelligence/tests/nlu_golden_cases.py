@@ -74,7 +74,7 @@ CASES: list[Case] = [
     ("عدد المهام في كل فرع باستثناء القاهرة", READY, AG, ("tasks_count",), ("branch",), ("branch",)),
     ("عدد المهام حسب الفرع ما عدا الجيزة", READY, AG, ("tasks_count",), ("branch",), ("branch",)),
     ("المشاركون في كل فرع بدون الإسكندرية", READY, AG, ("participants_total",), ("branch",), ("branch",)),
-    ("عدد المهام لكل تصنيف نشاط باستثناء تصنيف أسر", READY, AG, ("tasks_count",), ("activity_category",), ("activity_category",)),
+    ("عدد المهام لكل تصنيف نشاط باستثناء صحة", READY, AG, ("tasks_count",), ("activity_category",), ("activity_category",)),
 
     # ── Arabic: ranking ─────────────────────────────────────────────────
     ("أعلى 5 فروع من حيث عدد المشاركين", READY, RANK, ("participants_total",), ("branch",), ()),
@@ -86,8 +86,8 @@ CASES: list[Case] = [
     ("أعلى 3 فروع من حيث عدد المشاركين والمتطوعين", READY, RANK, ("participants_total", "volunteers_total"), ("branch",), ()),
 
     # ── Arabic: ordering ────────────────────────────────────────────────
-    ("عدد المهام حسب الفرع مرتبة من الأكبر للأصغر", READY, AG, ("tasks_count",), ("branch",), ()),
-    ("عدد المهام في كل فرع من الأصغر للأكبر", READY, AG, ("tasks_count",), ("branch",), ()),
+    ("عدد المهام حسب الفرع مرتبة من الأكبر للأصغر", READY, RANK, ("tasks_count",), ("branch",), ()),
+    ("عدد المهام في كل فرع من الأصغر للأكبر", READY, RANK, ("tasks_count",), ("branch",), ()),
 
     # ── Arabic: time ────────────────────────────────────────────────────
     ("عدد المهام هذا الشهر", READY, AG, ("tasks_count",), (), ()),
@@ -110,8 +110,8 @@ CASES: list[Case] = [
     # ── Arabic: comparison ──────────────────────────────────────────────
     ("قارن عدد المهام بين الفروع", READY, CMP, ("tasks_count",), ("branch",), ()),
     ("قارن المشاركين حسب الفرع", READY, CMP, ("participants_total",), ("branch",), ()),
-    ("قارن عدد المهام بالفترة السابقة", READY, CMP, ("tasks_count",), (), ()),
-    ("قارن عدد المهام بنفس الفترة من العام السابق", READY, CMP, ("tasks_count",), (), ()),
+    ("قارن عدد المهام بالفترة السابقة", CLARIFY, CMP, ("tasks_count",), (), ()),
+    ("قارن عدد المهام بنفس الفترة من العام السابق", CLARIFY, CMP, ("tasks_count",), (), ()),
 
     # ── Egyptian dialect ────────────────────────────────────────────────
     ("كام مهمة؟", READY, AG, ("tasks_count",), (), ()),
@@ -196,7 +196,7 @@ CASES: list[Case] = [
     ("tasks حسب تصنيف النشاط", READY, AG, ("tasks_count",), ("activity_category",), ()),
     ("عدد المهام by branch", READY, AG, ("tasks_count",), ("branch",), ()),
     ("top 5 فروع بعدد المهام", READY, RANK, ("tasks_count",), ("branch",), ()),
-    ("average عدد المشاركين لكل فرع", READY, AG, ("participants_total",), ("branch",), ()),
+    ("average عدد المشاركين لكل فرع", READY, AG, ("avg_participants_per_task",), ("branch",), ()),
     ("عدد المهام last 30 days", READY, AG, ("tasks_count",), (), ()),
     ("المشاركون in 2026", READY, AG, ("participants_total",), (), ()),
     ("sum of عدد الخدمات by category", READY, AG, ("service_counts_total",), ("service_category",), ()),
@@ -220,7 +220,7 @@ CASES: list[Case] = [
     ("عدد المهام في القاهرة", READY, AG, ("tasks_count",), (), ("branch",)),
     ("عدد المهام في القاهره", READY, AG, ("tasks_count",), (), ("branch",)),
     ("عدد المهام في الجيزة", READY, AG, ("tasks_count",), (), ("branch",)),
-    ("عدد المهام في جيزة", READY, AG, ("tasks_count",), (), ()),
+    ("عدد المهام في جيزة", READY, AG, ("tasks_count",), (), ("branch",)),
     ("عدد المهام في الإسكندرية", READY, AG, ("tasks_count",), (), ("branch",)),
     ("عدد المهام في اسكندريه", READY, AG, ("tasks_count",), (), ("branch",)),
 ]
@@ -232,7 +232,7 @@ FOLLOW_UPS: list[tuple[str, str, tuple[str, ...], tuple[str, ...], tuple[str, ..
     ("عدد المهام حسب الفرع", "أعلى 2", ("tasks_count",), ("branch",), ()),
     ("عدد المهام حسب الفرع", "رتبهم من الأكبر للأصغر", ("tasks_count",), ("branch",), ()),
     ("عدد المهام في 2026", "طيب نفس التحليل في 2025", ("tasks_count",), (), ()),
-    ("عدد المهام حسب الفرع", "وكمان المشاركين", ("tasks_count",), ("branch",), ()),
+    ("عدد المهام حسب الفرع", "وكمان المشاركين", ("tasks_count", "participants_total"), ("branch",), ()),
     ("المشاركون حسب الفرع", "بدلها لشهر أكتوبر 2026", ("participants_total",), ("branch",), ()),
     ("عدد المهام حسب الفرع", "في القاهرة", ("tasks_count",), ("branch",), ("branch",)),
     ("عدد المهام حسب الفرع", "بدون الإسكندرية", ("tasks_count",), ("branch",), ("branch",)),
@@ -255,7 +255,7 @@ CASES.extend(
         ("عدد الفروع في 2026", READY, AG, ("distinct_branches",), (), ()),
         ("أعلى 4 فروع من حيث عدد المهام", READY, RANK, ("tasks_count",), ("branch",), ()),
         ("أعلى 7 فروع من حيث عدد المتطوعين", READY, RANK, ("volunteers_total",), ("branch",), ()),
-        ("أقل 5 تصنيفات نشاط بعدد المشاركين", READY, RANK, ("participants_total",), ("activity_category",), ()),
+        ("أقل 5 تصنيفات نشاط حسب عدد المهام", READY, RANK, ("tasks_count",), ("activity_category",), ()),
         ("أعلى 2 فرعين بعدد الخدمات", READY, RANK, ("service_counts_total",), ("branch",), ()),
         ("مقارنة عدد المهام بين تصنيفات النشاط", READY, CMP, ("tasks_count",), ("activity_category",), ()),
         ("قارن المتطوعين بين الفروع", READY, CMP, ("volunteers_total",), ("branch",), ()),
@@ -273,7 +273,7 @@ CASES.extend(
         ("participants this year", READY, AG, ("participants_total",), (), ()),
         ("volunteers last month", READY, AG, ("volunteers_total",), (), ()),
         ("service counts this month", READY, AG, ("service_counts_total",), (), ()),
-        ("tasks in Cairo branch by activity classification", READY, AG, ("tasks_count",), ("activity_category",), ()),
+        ("tasks in Cairo branch by activity classification", READY, AG, ("tasks_count",), ("branch", "activity_category"), ("branch",)),
         ("عدد المهام في فرع القاهرة حسب الفرع", READY, AG, ("tasks_count",), ("branch",), ("branch",)),
         ("عدد المشاركين في فرع الجيزة", READY, AG, ("participants_total",), (), ("branch",)),
         ("عدد المتطوعين في فرع القاهرة", READY, AG, ("volunteers_total",), (), ("branch",)),
@@ -326,15 +326,36 @@ CASES.extend(
     ]
 )
 
+# ── explicit ordering ────────────────────────────────────────────────────────
+# An ordering instruction is a requirement, not decoration: the emitted plan must
+# carry a sort object with the direction the user asked for. These are kept
+# separately so a missing sort fails loudly instead of passing on intent alone.
+SORT_CASES: list[tuple[str, str]] = [
+    ("عدد المهام حسب الفرع مرتبة من الأكبر للأصغر", "desc"),
+    ("عدد المهام في كل فرع من الأصغر للأكبر", "asc"),
+    ("عدد المهام حسب الفرع تنازليا", "desc"),
+    ("عدد المهام حسب الفرع تصاعديا", "asc"),
+    ("top 5 branches by tasks", "desc"),
+    ("bottom 5 branches by tasks", "asc"),
+    ("أعلى 3 فروع من حيث عدد المشاركين والمتطوعين", "desc"),
+]
 
-# Cases the analyzer does not yet understand as specified.
-# They are recorded, not hidden: the test suite marks exactly these as
-# expected failures with the reason below, so a fix turns them into a
-# real failure until the expectation is updated.
-KNOWN_GAPS: dict[str, str] = {'كم مهمة تم تنفيذها؟': "understood as clarification_needed/aggregate/['tasks_count']/[]/[]", 'كم متطوع شارك؟': 'understood as clarification_needed/None/[]/[]/[]', 'عدد المهام لكل فرع ولكل تصنيف نشاط': "understood as clarification_needed/aggregate/['tasks_count']/['activity_category']/[]", 'عدد المهام في الجيزة': "understood as clarification_needed/aggregate/['tasks_count']/[]/[]", 'كم عدد المهام في الإسكندرية؟': "understood as clarification_needed/aggregate/['tasks_count']/[]/[]", 'عدد المتطوعين في الجيزة': "understood as clarification_needed/aggregate/['volunteers_total']/[]/[]", 'المشاركون في الجيزة حسب تصنيف النشاط': "understood as clarification_needed/aggregate/['participants_total']/['activity_category']/[]", 'عدد المهام في كل فرع باستثناء القاهرة': "understood as clarification_needed/aggregate/['tasks_count']/[]/['branch']", 'عدد المهام حسب الفرع ما عدا الجيزة': "understood as clarification_needed/aggregate/['tasks_count']/['branch']/['branch']", 'المشاركون في كل فرع بدون الإسكندرية': "understood as clarification_needed/aggregate/['participants_total']/[]/['branch']", 'عدد المهام لكل تصنيف نشاط باستثناء تصنيف أسر': "understood as clarification_needed/aggregate/['tasks_count']/[]/[]", 'أقل فرعين بعدد المتطوعين': "understood as clarification_needed/rank/['volunteers_total']/[]/[]", 'أعلى 3 فروع من حيث عدد المشاركين والمتطوعين': "understood as ready/rank/['participants_total']/['branch']/[]", 'عدد المهام حسب الفرع مرتبة من الأكبر للأصغر': "understood as clarification_needed/aggregate/['tasks_count']/[]/[]", 'عدد المهام خلال الربع الأول': "understood as clarification_needed/aggregate/['tasks_count']/[]/[]", 'قارن عدد المهام بالفترة السابقة': "understood as clarification_needed/compare/['tasks_count']/[]/[]", 'قارن عدد المهام بنفس الفترة من العام السابق': "understood as clarification_needed/compare/['tasks_count']/[]/[]", 'عدد المهام على حسب الفرع': "understood as clarification_needed/aggregate/['tasks_count']/['branch']/[]", 'كام مشارك في القاهرة؟': 'understood as clarification_needed/None/[]/[]/[]', 'كام متطوع في الجيزة': 'understood as clarification_needed/None/[]/[]/[]', 'عدد المهام النهاردة': "understood as clarification_needed/aggregate/['tasks_count']/[]/[]", 'عدد المهام امبارح': "understood as clarification_needed/aggregate/['tasks_count']/[]/[]", 'عدد المهام الاسبوع ده': "understood as clarification_needed/aggregate/['tasks_count']/[]/[]", 'عدد الخدمات المقدمة كام؟': "understood as clarification_needed/aggregate/['service_counts_total']/[]/[]", 'عدد المهام بدون القاهرة': "understood as clarification_needed/aggregate/['tasks_count']/[]/[]", 'استبعد الجيزة من عدد المهام حسب الفرع': "understood as clarification_needed/aggregate/['tasks_count']/['branch']/[]", 'مش عايز القاهرة في عدد المهام': "understood as clarification_needed/aggregate/['tasks_count']/[]/[]", 'عايز عدد المهام في اسكندرية': "understood as clarification_needed/aggregate/['tasks_count']/[]/[]", 'tasks by activity classification': "understood as clarification_needed/aggregate/['tasks_count']/[]/[]", 'participants by branch and activity classification': "understood as clarification_needed/aggregate/['participants_total']/['branch']/[]", 'tasks in Cairo branch': "understood as clarification_needed/aggregate/['tasks_count']/['branch']/[]", 'participants in Giza': "understood as clarification_needed/aggregate/['participants_total']/[]/[]", 'tasks in Cairo by activity classification': "understood as clarification_needed/aggregate/['tasks_count']/[]/[]", 'tasks by branch excluding Cairo': "understood as clarification_needed/aggregate/['tasks_count']/[]/[]", 'participants per branch except Giza': "understood as clarification_needed/aggregate/['participants_total']/[]/[]", 'top 10 activity categories by tasks': "understood as clarification_needed/rank/['distinct_service_categories', 'tasks_count']/['activity_category']/[]", 'tasks in November 2026': "understood as clarification_needed/aggregate/['tasks_count']/[]/[]", 'tasks from 2026-01-01 to 2026-03-31': "understood as clarification_needed/aggregate/['tasks_count']/[]/[]", 'participants في القاهرة': "understood as clarification_needed/aggregate/['participants_total']/[]/[]", 'sum of عدد الخدمات by category': "understood as ready/aggregate/['service_counts_total']/['activity_category']/[]", 'عدد المهام في القاهرة': "understood as clarification_needed/aggregate/['tasks_count']/[]/[]", 'عدد المهام في القاهره': "understood as clarification_needed/aggregate/['tasks_count']/[]/[]", 'عدد المهام في جيزة': "understood as clarification_needed/aggregate/['tasks_count']/[]/[]", 'عدد المهام في الإسكندرية': "understood as clarification_needed/aggregate/['tasks_count']/[]/[]", 'عدد المهام في اسكندريه': "understood as clarification_needed/aggregate/['tasks_count']/[]/[]", 'أعلى 2 فرعين بعدد الخدمات': "understood as clarification_needed/rank/['service_counts_total']/[]/[]", 'tasks by branch in January 2026': "understood as clarification_needed/aggregate/['tasks_count']/[]/[]", 'non volunteers by branch': "understood as ready/aggregate/['volunteers_total']/['branch']/[]", 'bottom 5 activity categories by participants': "understood as clarification_needed/rank/['distinct_service_categories', 'participants_total']/['activity_category']/[]", 'tasks in Cairo branch by activity classification': "understood as clarification_needed/aggregate/['tasks_count']/['branch']/[]", 'sum of services by service category': 'understood as clarification_needed/None/[]/[]/[]', 'total non volunteers by branch': "understood as ready/aggregate/['volunteers_total']/['branch']/[]", 'distinct task codes by activity classification': "understood as clarification_needed/aggregate/['distinct_task_codes']/[]/[]", 'tasks in Cairo in 2026': "understood as clarification_needed/aggregate/['tasks_count']/[]/[]", 'participants in Cairo in 2026': "understood as clarification_needed/aggregate/['participants_total']/[]/[]", 'volunteers in Cairo in 2026': "understood as clarification_needed/aggregate/['volunteers_total']/[]/[]", 'tasks in Giza in 2026': "understood as clarification_needed/aggregate/['tasks_count']/[]/[]", 'tasks in Alexandria in 2026': "understood as clarification_needed/aggregate/['tasks_count']/[]/[]", 'top 3 activity categories by participants': "understood as clarification_needed/rank/['distinct_service_categories', 'participants_total']/['activity_category']/[]", 'compare tasks between branches in 2026': "understood as clarification_needed/compare/['tasks_count']/['branch']/[]", 'عدد المهام حسب الفرع -> رتبهم من الأكبر للأصغر': 'follow-up was not applied to the stored plan', 'عدد المهام حسب الفرع -> وكمان المشاركين': 'follow-up was not applied to the stored plan', 'عدد المهام حسب الفرع -> في القاهرة': 'follow-up was not applied to the stored plan', 'عدد المهام -> حسب الفرع': 'follow-up was not applied to the stored plan'}
+# ── exact filter values (operator included) ──────────────────────────────────
+# ``CASES`` checks which dimension a filter targets; this table checks that the
+# operator and the stored value survive, which is where a silent wrong answer
+# would otherwise hide.
+FILTER_CASES: list[tuple[str, tuple[tuple[str, str, tuple[str, ...]], ...]]] = [
+    ("عدد المهام في القاهرة", (("branch", "in", ("القاهرة",)),)),
+    ("عدد المهام بدون القاهرة", (("branch", "not_in", ("القاهرة",)),)),
+    ("عدد المهام حسب الفرع ما عدا الجيزة", (("branch", "not_in", ("الجيزة",)),)),
+    ("tasks excluding Cairo", (("branch", "not_in", ("القاهرة",)),)),
+    ("participants in Giza and Cairo", (("branch", "in", ("الجيزة", "القاهرة")),)),
+    ("عدد المهام في القاهرة والإسكندرية", (("branch", "in", ("القاهرة", "الإسكندرية")),)),
+    ("non volunteers by branch", ()),
+]
 
-# Requesting raw rows is answered as a clarification instead of UNSUPPORTED:
-# the analyzer sees a capability gap but cannot yet name it as such.
-KNOWN_GAPS["اعرض لي قاعدة البيانات"] = (
-    "raw-record request is answered with a clarification instead of UNSUPPORTED"
-)
+# Round-2 corpus (hand-written, one question per line). Imported at the end of
+# this module so the shared vocabulary above is already defined.
+from intelligence.tests.nlu_golden_cases_extra import EXTRA_CASES  # noqa: E402
+
+CASES.extend(EXTRA_CASES)

@@ -143,6 +143,17 @@ def statements(adapter, namespace: str = "intelligence") -> list[str]:
                 coverage {types['real']},
                 discovered_at {types['text']} NOT NULL,
                 updated_at {types['text']} NOT NULL,
+                -- Owner-governed semantic metadata. A discovered column is not
+                -- approved metadata until an Owner decides what it means.
+                label_ar {types['text']},
+                label_en {types['text']},
+                role {types['text']},
+                aggregation {types['text']},
+                unit {types['text']},
+                aliases {types['text']},
+                review_note {types['text']},
+                reviewed_by {types['text']},
+                reviewed_at {types['text']},
                 PRIMARY KEY (installation_id, field_id)
             )
             """,

@@ -7,7 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { Navigate, useNavigate } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import StudioShell from './StudioShell';
-import { cleanupGsap, playEnter, playExit, prefersReducedMotion, setCurtainVisible } from './motion';
+import { cleanupGsap, playEnter, playExit, setCurtainVisible } from './motion';
 import { canUseStudio, readSession } from './auth';
 import eocMark from '../../logo1.jpg.png';
 import './studio.css';
@@ -53,9 +53,10 @@ export default function StudioRoute() {
   }, []);
 
   useLayoutEffect(() => {
-    setCurtainVisible(rootRef.current);
-    playEnter(rootRef.current);
-    return () => cleanupGsap(rootRef.current);
+    const node = rootRef.current;
+    setCurtainVisible(node);
+    playEnter(node);
+    return () => cleanupGsap(node);
   }, []);
 
   useEffect(() => {

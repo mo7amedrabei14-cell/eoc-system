@@ -89,6 +89,20 @@ class Repository:
         # Additive, idempotent column migrations for namespaces created before a
         # column existed. SQLite has no ``ADD COLUMN IF NOT EXISTS``.
         self._ensure_column("fact_tasks", "extras", self.adapter.types()["text"])
+        # Field-governance metadata (schema version 4). Additive only: an older
+        # namespace keeps its rows and gains the columns as NULL.
+        for column in (
+            "label_ar",
+            "label_en",
+            "role",
+            "aggregation",
+            "unit",
+            "aliases",
+            "review_note",
+            "reviewed_by",
+            "reviewed_at",
+        ):
+            self._ensure_column("source_fields", column, self.adapter.types()["text"])
         existing = self.adapter.query(
             f"SELECT version FROM {self._t('schema_version')} ORDER BY version DESC LIMIT 1"
         )
@@ -207,30 +221,50 @@ class Repository:
         }
 
     # ── discovered source fields ──
-    def replace_source_fields(self, fields: Sequence[dict]) -> int:
-        """Replace the installation's discovered-field catalog.
+    # The catalog is *governed* metadata, not a mirror of the source header row.
+    # A refresh updates what was discovered (statistics, and a header that has
+    # materially changed) but a human decision about what a field means is never
+    # thrown away by a routine snapshot publication.
+    _REVIEWED_STATUSES = ("approved", "rejected", "needs_review")
 
-        Called only after a snapshot publishes, so the catalog always describes
-        the schema the published rows were built from.
+    def replace_source_fields(self, fields: Sequence[dict]) -> int:
+        """Reconcile the discovered-field catalog after a published snapshot.
+
+        Preserved across refreshes: status, semantic role, aggregation, labels,
+        aliases, unit, reviewer, review note and the review timestamp — for every
+        field whose identity (``field_id``), header and discovered kind are
+        unchanged.
+
+        Re-opened for review: a field whose header changed (the source column now
+        means something else) or whose kind changed (a text column became
+        numeric). Those keep their history but return to ``needs_review`` so an
+        Owner re-confirms the meaning before it is used again.
+
+        Removed: only fields that no longer appear in the published source, and
+        only inside this transaction, so a failed write leaves the previous
+        catalog intact.
         """
         stamp = now_iso()
+        incoming = {str(field.get("field_id")): field for field in fields if field.get("field_id")}
+        existing = {row["field_id"]: row for row in self.source_fields()}
+
         with self.adapter.transaction():
-            self.adapter.execute(
-                f"DELETE FROM {self._t('source_fields')} WHERE installation_id = %s",
-                [self.installation_id],
-            )
-            if fields:
-                self.adapter.executemany(
-                    f"INSERT INTO {self._t('source_fields')} "
-                    f"(installation_id, field_id, header_raw, kind, status, reason, rows_seen, "
-                    f"non_null, distinct_count, coverage, discovered_at, updated_at) "
-                    f"VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                    [
-                        (
+            for field_id, field in incoming.items():
+                current = existing.get(field_id)
+                header = str(field.get("header") or "")
+                kind = str(field.get("kind") or "unknown")
+                if current is None:
+                    # A newly discovered column is never trusted by default.
+                    self.adapter.execute(
+                        f"INSERT INTO {self._t('source_fields')} "
+                        f"(installation_id, field_id, header_raw, kind, status, reason, rows_seen, "
+                        f"non_null, distinct_count, coverage, discovered_at, updated_at) "
+                        f"VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                        [
                             self.installation_id,
-                            field.get("field_id"),
-                            field.get("header"),
-                            field.get("kind"),
+                            field_id,
+                            header,
+                            kind,
                             field.get("status"),
                             field.get("reason"),
                             int(field.get("rows") or 0),
@@ -239,33 +273,89 @@ class Repository:
                             float(field.get("coverage") or 0.0),
                             stamp,
                             stamp,
-                        )
-                        for field in fields
+                        ],
+                    )
+                    continue
+
+                materially_changed = (
+                    str(current.get("header") or "") != header
+                    or str(current.get("kind") or "") != kind
+                )
+                reviewed = str(current.get("status") or "") in self._REVIEWED_STATUSES
+                if reviewed and materially_changed:
+                    status = "needs_review"
+                    reason = "source_field_changed"
+                else:
+                    status = current.get("status")
+                    reason = current.get("reason")
+
+                self.adapter.execute(
+                    f"UPDATE {self._t('source_fields')} SET header_raw = %s, kind = %s, "
+                    f"status = %s, reason = %s, rows_seen = %s, non_null = %s, "
+                    f"distinct_count = %s, coverage = %s, updated_at = %s "
+                    f"WHERE installation_id = %s AND field_id = %s",
+                    [
+                        header,
+                        kind,
+                        status,
+                        reason,
+                        int(field.get("rows") or 0),
+                        int(field.get("non_null") or 0),
+                        int(field.get("distinct_count") or 0),
+                        float(field.get("coverage") or 0.0),
+                        stamp,
+                        self.installation_id,
+                        field_id,
                     ],
                 )
-        return len(fields)
+
+            stale = [field_id for field_id in existing if field_id not in incoming]
+            for field_id in stale:
+                self.adapter.execute(
+                    f"DELETE FROM {self._t('source_fields')} "
+                    f"WHERE installation_id = %s AND field_id = %s",
+                    [self.installation_id, field_id],
+                )
+        return len(incoming)
+
+    _FIELD_COLUMNS = (
+        "field_id", "header_raw", "kind", "status", "reason", "rows_seen",
+        "non_null", "distinct_count", "coverage", "label_ar", "label_en",
+        "role", "aggregation", "unit", "aliases", "review_note",
+        "reviewed_by", "reviewed_at",
+    )
 
     def source_fields(self) -> list[dict]:
         rows = self.adapter.query(
-            f"SELECT field_id, header_raw, kind, status, reason, rows_seen, non_null, "
-            f"distinct_count, coverage FROM {self._t('source_fields')} "
+            f"SELECT {', '.join(self._FIELD_COLUMNS)} FROM {self._t('source_fields')} "
             f"WHERE installation_id = %s ORDER BY field_id",
             [self.installation_id],
         )
-        return [
-            {
-                "field_id": r[0],
-                "header": r[1],
-                "kind": r[2],
-                "status": r[3],
-                "reason": r[4],
-                "rows": int(r[5] or 0),
-                "non_null": int(r[6] or 0),
-                "distinct_count": int(r[7] or 0),
-                "coverage": float(r[8] or 0.0),
-            }
-            for r in rows
-        ]
+        records: list[dict] = []
+        for row in rows:
+            records.append(
+                {
+                    "field_id": row[0],
+                    "header": row[1],
+                    "kind": row[2],
+                    "status": row[3],
+                    "reason": row[4],
+                    "rows": int(row[5] or 0),
+                    "non_null": int(row[6] or 0),
+                    "distinct_count": int(row[7] or 0),
+                    "coverage": float(row[8] or 0.0),
+                    "label_ar": row[9] or "",
+                    "label_en": row[10] or "",
+                    "role": row[11] or "",
+                    "aggregation": (row[12] or "").upper(),
+                    "unit": row[13] or "",
+                    "aliases": list(_loads(row[14], []) or []),
+                    "review_note": row[15] or "",
+                    "reviewed_by": row[16] or "",
+                    "reviewed_at": row[17] or "",
+                }
+            )
+        return records
 
     def update_source_field_status(
         self,
@@ -278,7 +368,7 @@ class Repository:
         """Allow workspace owners to approve discovered fields as measures or dimensions."""
         stamp = now_iso()
         fields_to_update = ["status = %s", "updated_at = %s"]
-        params = [status, stamp]
+        params: list = [status, stamp]
         if kind is not None:
             fields_to_update.append("kind = %s")
             params.append(kind)
@@ -288,6 +378,49 @@ class Repository:
         params.extend([self.installation_id, field_id])
         sql = f"UPDATE {self._t('source_fields')} SET {', '.join(fields_to_update)} WHERE installation_id = %s AND field_id = %s"
         self.adapter.execute(sql, params)
+
+    def update_source_field_governance(
+        self,
+        field_id: str,
+        *,
+        status: str,
+        role: str,
+        aggregation: str = "",
+        label_ar: str = "",
+        label_en: str = "",
+        unit: str = "",
+        aliases: Sequence[str] = (),
+        review_note: str = "",
+        reviewed_by: str = "",
+    ) -> None:
+        """Persist one Owner decision about a discovered field.
+
+        Identity-like parameters are a fixed allowlist of column names; every
+        value is a bound parameter. Stored in one statement so a failed write
+        cannot leave a field half-approved.
+        """
+        stamp = now_iso()
+        self.adapter.execute(
+            f"UPDATE {self._t('source_fields')} SET status = %s, role = %s, "
+            f"aggregation = %s, label_ar = %s, label_en = %s, unit = %s, "
+            f"aliases = %s, review_note = %s, reviewed_by = %s, reviewed_at = %s, "
+            f"updated_at = %s WHERE installation_id = %s AND field_id = %s",
+            [
+                status,
+                role,
+                aggregation.upper() if aggregation else "",
+                label_ar,
+                label_en,
+                unit,
+                _json([str(item) for item in aliases if str(item).strip()]),
+                review_note,
+                reviewed_by,
+                stamp,
+                stamp,
+                self.installation_id,
+                field_id,
+            ],
+        )
 
     # ── snapshots ──
     def start_snapshot(self, *, trigger: str, source_id: int | None, source_revision: str = "") -> int:

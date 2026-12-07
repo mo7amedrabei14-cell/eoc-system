@@ -286,7 +286,6 @@
 
 .st-iconbtn--soft { border-color: var(--st-line); background: var(--st-panel); }
 .st-iconbtn:disabled { opacity: 0.4; cursor: not-allowed; }
-.st-iconbtn.is-live { color: #fff; background: var(--st-accent); border-color: var(--st-accent); }
 
 /* ─────────────────────────── history rail ─────────────────────────── */
 
@@ -1021,49 +1020,6 @@
 .st-followup:hover:not(:disabled) { color: var(--st-ink); border-color: var(--st-ink-3); }
 .st-followup:disabled { opacity: 0.45; cursor: not-allowed; }
 
-.st-voicereview {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  overflow: hidden;
-  padding-block: 12px;
-  padding-inline: 14px;
-  border: 1px solid rgba(174, 15, 38, 0.24);
-  border-radius: var(--st-radius-sm);
-  background: var(--st-panel);
-}
-
-.st-voicereview__head {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--st-ink);
-}
-
-.st-voicereview__dot {
-  inline-size: 7px;
-  block-size: 7px;
-  border-radius: 50%;
-  background: var(--st-accent);
-}
-
-.st-voicereview__meta { font-size: 11px; color: var(--st-ink-3); font-variant-numeric: tabular-nums; }
-.st-voicereview__row { display: flex; gap: 8px; flex-wrap: wrap; }
-
-.st-consent {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  font-size: 11.5px;
-  line-height: 1.55;
-  color: var(--st-ink-2);
-  cursor: pointer;
-}
-
-.st-consent input { margin-block-start: 2px; accent-color: var(--st-accent); }
-
 .st-composer {
   display: flex;
   align-items: flex-end;
@@ -1081,8 +1037,6 @@
   border-color: var(--st-ink-3);
   box-shadow: 0 1px 2px rgba(31, 26, 22, 0.06), 0 18px 40px -30px rgba(31, 26, 22, 0.6);
 }
-
-.st-composer.is-recording { border-color: var(--st-accent); }
 
 .st-composer__field { flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; gap: 4px; }
 
@@ -1136,26 +1090,6 @@
   font-size: 11px;
   color: var(--st-ink-2);
 }
-
-.st-live__timer {
-  font-family: var(--st-mono);
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-  color: var(--st-ink);
-}
-
-.st-live__meter { display: inline-flex; align-items: center; gap: 2px; block-size: 16px; }
-
-.st-live__meter i {
-  display: block;
-  inline-size: 2px;
-  block-size: 100%;
-  border-radius: 2px;
-  background: var(--st-accent);
-  transform-origin: center;
-}
-
-.st-live__label { color: var(--st-accent); font-weight: 600; letter-spacing: 0.02em; }
 
 /* ─────────────────────────── progress ─────────────────────────── */
 
@@ -1831,4 +1765,327 @@
 
   .st-suggest:hover { padding-inline-start: 2px; }
   [data-enter] { animation: none; }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   IDENTITY v2 — operational command surface
+   ---------------------------------------------------------------------------
+   The studio now reads as an operations console rather than a paper dossier:
+   a deep petrol command bar, a cool analytical canvas, crisp white data
+   surfaces and a single crimson accent reserved for action and attention.
+   Layout is unchanged (so no interaction contract moves); the palette,
+   composition, hierarchy and surfaces are re-cut here in one reviewable layer.
+   Success/warning/error keep their meanings and are never used decoratively.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.st-viewport {
+  --st-bg: #eceff4;
+  --st-bg-2: #f7f9fc;
+  --st-panel: #ffffff;
+  --st-panel-solid: #ffffff;
+  --st-line: rgba(15, 28, 38, 0.12);
+  --st-line-strong: rgba(15, 28, 38, 0.24);
+  --st-ink: #0d1a24;
+  --st-ink-2: #3a4854;
+  --st-ink-3: #64737f;
+  --st-ink-4: #8c98a3;
+  --st-accent: #ad1229;
+  --st-accent-deep: #780a18;
+  --st-accent-soft: rgba(173, 18, 41, 0.08);
+  --st-ok: #0f6b4c;
+  --st-warn: #8a5a10;
+  --st-danger: #a3201b;
+  --st-chrome: #0e1e29;
+  --st-chrome-2: #162c3a;
+  --st-chrome-line: rgba(255, 255, 255, 0.12);
+  --st-radius: 14px;
+  --st-radius-sm: 10px;
+  --st-shadow: 0 1px 1px rgba(9, 20, 28, 0.06), 0 14px 34px -26px rgba(9, 20, 28, 0.55);
+  --st-shadow-lift: 0 2px 3px rgba(9, 20, 28, 0.07), 0 26px 60px -34px rgba(9, 20, 28, 0.6);
+
+  background:
+    radial-gradient(120% 80% at 50% -20%, #f8fafc 0%, transparent 62%),
+    var(--st-bg);
+}
+
+/* The atmosphere becomes a fine engineering grid, not a glow. */
+.st-atmosphere__glow {
+  background: radial-gradient(closest-side, rgba(173, 18, 41, 0.07), transparent 76%);
+  opacity: 0.55;
+}
+
+.st-atmosphere__grid {
+  background-image:
+    linear-gradient(to right, rgba(15, 28, 38, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 28, 38, 0.03) 1px, transparent 1px);
+  background-size: 88px 88px, 88px 88px;
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.5), transparent 54%);
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.5), transparent 54%);
+}
+
+/* ── command bar ───────────────────────────────────────────────────────── */
+
+.st-header {
+  height: 66px;
+  border-block-end: 1px solid var(--st-chrome-line);
+  background: linear-gradient(180deg, var(--st-chrome-2), var(--st-chrome));
+  color: #eef3f7;
+  backdrop-filter: none;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 10px 24px -22px rgba(0, 0, 0, 0.9);
+}
+
+.st-header::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: -1px;
+  block-size: 2px;
+  background: linear-gradient(90deg, var(--st-accent) 0 96px, transparent 96px);
+}
+
+.st-header__mark {
+  background: #f7f9fc;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35), 0 0 0 6px rgba(255, 255, 255, 0.06);
+}
+
+.st-header__ident { border-inline-start-color: var(--st-chrome-line); }
+.st-header__brand { color: rgba(233, 241, 247, 0.62); letter-spacing: 0.18em; }
+.st-header__crumb { color: rgba(233, 241, 247, 0.66); }
+.st-header__crumb b { color: #ffffff; letter-spacing: -0.005em; }
+.st-header__crumb i { color: rgba(233, 241, 247, 0.35); }
+.st-header__sub { color: rgba(233, 241, 247, 0.66); }
+
+.st-header .st-iconbtn {
+  color: rgba(240, 246, 250, 0.86);
+  border-color: var(--st-chrome-line);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.st-header .st-iconbtn:hover:not(:disabled) {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.st-header .st-live { color: rgba(240, 246, 250, 0.82); }
+.st-header .st-live__dot {
+  background: #38c98d;
+  box-shadow: 0 0 0 3px rgba(56, 201, 141, 0.18);
+}
+
+.st-lang,
+.st-exit {
+  color: rgba(240, 246, 250, 0.85);
+  border-color: var(--st-chrome-line);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.st-lang:hover,
+.st-exit:hover {
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.4);
+  background: rgba(255, 255, 255, 0.12);
+}
+
+/* ── history rail ──────────────────────────────────────────────────────── */
+
+.st-rail {
+  border-inline-end: 1px solid var(--st-line);
+  background: linear-gradient(180deg, #f8fafc, #eef2f7 70%);
+}
+
+.st-rail__title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--st-ink-3);
+}
+
+.st-rail__item { border-radius: var(--st-radius-sm); }
+.st-rail__item:hover { background: rgba(15, 28, 38, 0.05); }
+.st-rail__item.is-active {
+  background: var(--st-panel);
+  box-shadow: inset 0 0 0 1px var(--st-line), var(--st-shadow);
+}
+.st-rail__item.is-active::before { inline-size: 3px; border-radius: 3px; }
+
+/* ── stage & thread ────────────────────────────────────────────────────── */
+
+.st-stage::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  block-size: 180px;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.75), transparent);
+}
+
+.st-thread,
+.st-hero { position: relative; }
+
+.st-thread__inner { max-width: 940px; }
+
+/* A turn's answer is a data surface: white, hairline, accent rail. */
+.st-answer {
+  padding-block: 18px 20px;
+  padding-inline: 20px;
+  border: 1px solid var(--st-line);
+  border-inline-start: 3px solid var(--st-accent);
+  border-radius: var(--st-radius);
+  background: var(--st-panel);
+  box-shadow: var(--st-shadow);
+}
+
+.st-answer__title { font-weight: 650; letter-spacing: -0.01em; }
+.st-answer__text { color: var(--st-ink-2); line-height: 1.65; }
+
+.st-question__text { letter-spacing: -0.005em; }
+
+/* ── measures ──────────────────────────────────────────────────────────── */
+
+.st-kpi {
+  border: 1px solid var(--st-line);
+  border-radius: var(--st-radius-sm);
+  background: linear-gradient(180deg, #ffffff, #f6f9fc);
+  box-shadow: inset 0 1px 0 #fff;
+}
+
+.st-kpi__value {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  color: var(--st-ink);
+}
+
+.st-kpi__label {
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--st-ink-3);
+}
+
+.st-cap,
+.st-chip {
+  border-radius: 999px;
+  border: 1px solid var(--st-line);
+  background: var(--st-bg-2);
+}
+
+/* ── tables ────────────────────────────────────────────────────────────── */
+
+.st-table {
+  border: 1px solid var(--st-line);
+  border-radius: var(--st-radius-sm);
+  background: var(--st-panel);
+}
+
+.st-table thead th {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--st-ink-3);
+  background: #f5f8fb;
+}
+
+.st-table tbody td { font-variant-numeric: tabular-nums; }
+.st-table tbody tr:hover { background: #f7fafc; }
+
+/* ── progress ──────────────────────────────────────────────────────────── */
+
+.st-progress__track {
+  background: rgba(15, 28, 38, 0.08);
+  border-radius: 999px;
+}
+
+.st-progress__fill { background: linear-gradient(90deg, var(--st-accent-deep), var(--st-accent)); }
+
+/* ── composer dock ─────────────────────────────────────────────────────── */
+
+.st-dock {
+  border-block-start: 1px solid var(--st-line);
+  background: linear-gradient(180deg, rgba(236, 239, 244, 0.4), rgba(236, 239, 244, 0.96) 30%);
+  backdrop-filter: saturate(120%) blur(6px);
+}
+
+.st-composer {
+  border: 1px solid var(--st-line-strong);
+  border-radius: var(--st-radius);
+  background: var(--st-panel);
+  box-shadow: var(--st-shadow);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.st-composer:focus-within {
+  border-color: var(--st-accent);
+  box-shadow: 0 0 0 3px var(--st-accent-soft), var(--st-shadow-lift);
+}
+
+.st-composer__field textarea { font-size: 14.5px; line-height: 1.6; }
+
+.st-composer__counter {
+  position: absolute;
+  inset-inline-end: 10px;
+  inset-block-end: 6px;
+  font-family: var(--st-mono);
+  font-size: 10.5px;
+  color: var(--st-ink-4);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.st-composer:hover .st-composer__counter,
+.st-composer:focus-within .st-composer__counter { opacity: 0.8; }
+
+.st-send {
+  border-radius: 10px;
+  background: var(--st-accent);
+  border: 1px solid var(--st-accent-deep);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.22) inset;
+}
+
+.st-send:hover:not(:disabled) { background: #c0152f; }
+.st-send:disabled { background: #cfd6de; border-color: #c3ccd5; box-shadow: none; }
+.st-send.is-stop { background: var(--st-ink); border-color: var(--st-ink); }
+
+.st-followup {
+  border-radius: 999px;
+  background: var(--st-panel);
+  border: 1px solid var(--st-line-strong);
+  color: var(--st-ink-2);
+}
+
+.st-followup:hover:not(:disabled) {
+  color: var(--st-accent-deep);
+  border-color: var(--st-accent);
+  background: var(--st-accent-soft);
+}
+
+/* ── narration & notices ───────────────────────────────────────────────── */
+
+.st-hint,
+.st-composer__hint { color: var(--st-ink-4); }
+
+.st-notice {
+  border-radius: var(--st-radius-sm);
+  border: 1px solid var(--st-line);
+  background: #fffdf5;
+}
+
+/* ── narrow viewports ──────────────────────────────────────────────────── */
+
+@media (max-width: 640px) {
+  .st-header { height: 60px; }
+  .st-header__brand { display: none; }
+  .st-header__crumb i,
+  .st-header__sub { display: none; }
+  .st-answer { padding-inline: 14px; border-radius: 12px; }
+  .st-kpi__value { letter-spacing: -0.01em; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .st-composer,
+  .st-composer__counter { transition: none; }
 }

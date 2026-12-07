@@ -27,6 +27,9 @@ def _discovered_fields(repository) -> tuple[list[DimensionDef], list[MetricDef],
     except Exception:  # noqa: BLE001 - a missing catalog just means no extras
         return [], [], {}, {}
 
+    # Only operations the registry can execute, and only when an Owner chose one.
+    ALLOWED_GOVERNED_AGGS = {"SUM", "AVG", "MIN", "MAX", "COUNT", "COUNT_DISTINCT"}
+
     dimensions: list[DimensionDef] = []
     metrics: list[MetricDef] = []
     dim_hints: dict[str, tuple[str, ...]] = {}
@@ -39,43 +42,59 @@ def _discovered_fields(repository) -> tuple[list[DimensionDef], list[MetricDef],
         kind = field.get("kind")
         if not field_id or not header:
             continue
-        if kind == "categorical":
-            dimensions.append(
-                DimensionDef(
-                    id=field_id,
-                    label_ar=header,
-                    label_en=header,
+        # The Owner's labels and aliases are what the parser may match on; the raw
+        # header is only a fallback for a field approved without relabelling.
+        label_ar = str(field.get("label_ar") or "").strip() or header
+        label_en = str(field.get("label_en") or "").strip() or header
+        aliases = tuple(str(item).strip() for item in (field.get("aliases") or ()) if str(item).strip())
+        role = str(field.get("role") or "").strip().lower()
+        if not role:
+            role = "dimension" if kind == "categorical" else "metric"
+
+        if role == "metric":
+            agg = str(field.get("aggregation") or "").upper()
+            # A numeric column is not a measure until an Owner names its
+            # aggregation. Falling back to SUM would invent a business meaning.
+            if agg not in ALLOWED_GOVERNED_AGGS:
+                continue
+            metric_id = field_id if field_id.endswith("_total") else f"{field_id}_total"
+            metrics.append(
+                MetricDef(
+                    id=metric_id,
+                    label_ar=label_ar,
+                    label_en=label_en,
                     dataset="tasks",
+                    agg=agg,
                     column="extras",
-                    kind="categorical",
-                    description=(
-                        f"حقل مكتشف من المصدر («{header}») بعد التحقق من نوعه؛ "
-                        f"قيم نصية محدودة ({field.get('distinct_count')} قيمة مختلفة)."
-                    ),
-                    group="حقول المصدر",
                     json_key=field_id,
-                    origin="source_schema",
+                    unit=str(field.get("unit") or "amount"),
+                    description=f"مقياس معتمد من المصدر («{header}») بحساب {agg}.",
                 )
             )
-            dim_hints[field_id] = (header,)
-        elif kind == "numeric":
-            agg = str(field.get("aggregation") or "SUM").upper()
-            if agg in ("SUM", "AVG", "MIN", "MAX", "COUNT"):
-                metric_id = f"{field_id}_total" if not field_id.endswith("_total") else field_id
-                metrics.append(
-                    MetricDef(
-                        id=metric_id,
-                        label_ar=f"إجمالي {header}",
-                        label_en=f"Total {header}",
-                        dataset="tasks",
-                        agg=agg,
-                        column="extras",
-                        json_key=field_id,
-                        unit=field.get("unit") or "amount",
-                        description=f"مقياس معتمد من المصدر («{header}») بحساب {agg}.",
-                    )
-                )
-                metric_hints[metric_id] = (header, f"إجمالي {header}", f"مجموع {header}", f"متوسط {header}")
+            metric_hints[metric_id] = tuple(
+                dict.fromkeys([*aliases, label_ar, label_en, header])
+            )
+            continue
+
+        # Anything not explicitly a measure is exposed as a dimension at most.
+        dimensions.append(
+            DimensionDef(
+                id=field_id,
+                label_ar=label_ar,
+                label_en=label_en,
+                dataset="tasks",
+                column="extras",
+                kind="categorical",
+                description=(
+                    f"حقل مكتشف من المصدر («{header}») اعتمده المالك كبعد تحليلي؛ "
+                    f"قيم نصية محدودة ({field.get('distinct_count')} قيمة مختلفة)."
+                ),
+                group="حقول المصدر",
+                json_key=field_id,
+                origin="source_schema",
+            )
+        )
+        dim_hints[field_id] = tuple(dict.fromkeys([*aliases, label_ar, label_en, header]))
     return dimensions, metrics, dim_hints, metric_hints
 
 
