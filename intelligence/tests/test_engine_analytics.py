@@ -310,7 +310,7 @@ def test_bot_refuses_unknown_metric(engine):
 def test_bot_does_not_count_all_tasks_as_emergency_tasks(engine):
     result = engine.ask(question="كم عدد المهام الطارئة؟", user_key="emergency-test")
 
-    assert result["interpreter"]["provider"] == "eoc-deterministic"
+    assert result["interpreter"]["engine"] == "eoc-deterministic"
     assert result["answer"]["status"] == Status.AMBIGUOUS_REQUEST.value
     assert result["answer"]["metrics"] == {}
     assert "\u0646\u0648\u0639 \u0627\u0644\u0646\u0634\u0627\u0637" in result["answer"]["message"]
@@ -339,7 +339,7 @@ def test_follow_up_applies_exclusion_without_losing_metric(engine):
 
     answer = second["answer"]
     assert answer["planner_status"] == "ready"
-    assert second["interpreter"]["provider"] == "eoc-deterministic"
+    assert second["interpreter"]["engine"] == "eoc-deterministic"
     assert second["interpreter"]["context_used"] is True
     assert answer["metrics"]["tasks_count"] == 3
     plan = answer["plan"]

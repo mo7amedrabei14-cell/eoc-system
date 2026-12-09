@@ -58,11 +58,11 @@ def service(tmp_path, monkeypatch):
     instance = IntelligenceService(adapter_preference="sqlite")
     # One undeclared column, so the governance endpoints always have a real
     # discovered field to review (it starts as ``pending``, never approved).
-    headers = [*HEADERS, "منطقة التنفيذ", "عدد الساعات"]
+    headers = [*HEADERS, "منطقة التنفيذ", "عدد الساعات", "رقم الهوية"]
     rows = [
-        [*row("T-001", "2026-01-05", "القاهرة", services=[("أسر", 10)]), "شمال", "3"],
-        [*row("T-002", "2026-01-12", "الجيزة", services=[("أسر", 7)]), "جنوب", "4"],
-        [*row("T-003", "2026-01-19", "القاهرة", services=[("أسر", 4)]), "شمال", "5"],
+        [*row("T-001", "2026-01-05", "القاهرة", services=[("أسر", 10)]), "شمال", "3", "100200300"],
+        [*row("T-002", "2026-01-12", "الجيزة", services=[("أسر", 7)]), "جنوب", "4", "100200301"],
+        [*row("T-003", "2026-01-19", "القاهرة", services=[("أسر", 4)]), "شمال", "5", "100200302"],
     ]
     SyncService(instance.repository).run(
         DictSource(headers, rows),
@@ -229,3 +229,131 @@ def test_unknown_field_and_invalid_status_are_refused(app):
         f"/api/intelligence/owner/fields/{field_id}",
         json={"status": "trusted", "role": "dimension"},
     ).status_code == 422
+
+# ── semantic field validation ───────────────────────────────────────────────
+# Discovery, approval and availability are three different things. These tests
+# hold the server to that: a decision the interface could offer is still refused
+# when the semantics are incoherent, and the registry agrees with the
+# availability the Owner panel reports.
+
+
+def _owner_fields(app) -> dict:
+    fields = _client(app, "OWNER").get("/api/intelligence/owner/fields").json()["fields"]
+    return {item["field_id"]: item for item in fields}
+
+
+def _first_of_kind(app, kind: str) -> dict:
+    for field in _owner_fields(app).values():
+        if field["kind"] == kind:
+            return field
+    raise AssertionError(f"the seed has no {kind} column")
+
+
+def _approve(client, field_id, **body):
+    return client.patch(
+        f"/api/intelligence/owner/fields/{field_id}",
+        json={"status": "approved", **body},
+    )
+
+
+def test_a_categorical_field_cannot_be_aggregated_into_a_metric(app):
+    client = _client(app, "OWNER")
+    field = _first_of_kind(app, "categorical")
+    response = _approve(client, field["field_id"], role="metric", aggregation="SUM")
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "INVALID_ROLE"
+    stored = _owner_fields(app)[field["field_id"]]
+    assert stored["status"] != "approved"
+    assert stored["available_for_analysis"] is False
+
+
+def test_an_identifier_is_never_promoted(app):
+    client = _client(app, "OWNER")
+    field = _first_of_kind(app, "identifier")
+    response = _approve(client, field["field_id"], role="metric", aggregation="SUM")
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "FIELD_NOT_APPROVABLE"
+
+
+def test_a_numeric_metric_requires_an_explicit_aggregation(app):
+    client = _client(app, "OWNER")
+    field = _first_of_kind(app, "numeric")
+    response = _approve(client, field["field_id"], role="metric", aggregation="")
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "AGGREGATION_REQUIRED"
+
+
+def test_a_numeric_field_is_not_a_categorical_dimension(app):
+    client = _client(app, "OWNER")
+    field = _first_of_kind(app, "numeric")
+    response = _approve(client, field["field_id"], role="dimension")
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "INVALID_ROLE"
+
+
+def test_an_unknown_semantic_role_is_refused(app):
+    client = _client(app, "OWNER")
+    field = _first_of_kind(app, "categorical")
+    response = _approve(client, field["field_id"], role="measure")
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "INVALID_ROLE"
+
+
+def test_a_validated_numeric_metric_reaches_the_registry(app):
+    client = _client(app, "OWNER")
+    field = _first_of_kind(app, "numeric")
+    response = _approve(
+        client,
+        field["field_id"],
+        role="metric",
+        aggregation="AVG",
+        label_ar="متوسط عدد الساعات",
+        label_en="Average hours",
+        aliases=["ساعات"],
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["field"]["available_for_analysis"] is True
+
+    registry = router_module.get_service().engine.registry
+    metric = registry.metric(f"{field['field_id']}_total")
+    assert metric is not None
+    assert metric.agg == "AVG"
+
+
+def test_alias_collisions_between_approved_fields_are_refused(app):
+    client = _client(app, "OWNER")
+    categorical = _first_of_kind(app, "categorical")
+    numeric = _first_of_kind(app, "numeric")
+    first = _approve(client, categorical["field_id"], role="dimension", aliases=["المنطقة"])
+    assert first.status_code == 200, first.text
+    # The same word with a different final letter: ة and ه fold together, so a
+    # consistent normalization must treat this as a collision.
+    second = _approve(
+        client, numeric["field_id"], role="metric", aggregation="SUM", aliases=["المنطقه"]
+    )
+    assert second.status_code == 422
+    detail = second.json()["detail"]
+    assert detail["code"] == "ALIAS_CONFLICT"
+    assert detail["conflicts"][0]["field_id"] == categorical["field_id"]
+
+
+def test_availability_matches_the_registry_exactly(app):
+    client = _client(app, "OWNER")
+    categorical = _first_of_kind(app, "categorical")
+    numeric = _first_of_kind(app, "numeric")
+    assert _approve(client, categorical["field_id"], role="dimension").status_code == 200
+    assert (
+        _approve(client, numeric["field_id"], role="metric", aggregation="SUM").status_code
+        == 200
+    )
+
+    registry = router_module.get_service().engine.registry
+    for field in _owner_fields(app).values():
+        if field["kind"] not in ("categorical", "numeric"):
+            assert field["available_for_analysis"] is False, field
+            continue
+        exposed = (
+            registry.dimension(field["field_id"]) is not None
+            or registry.metric(f"{field['field_id']}_total") is not None
+        )
+        assert field["available_for_analysis"] is exposed, field

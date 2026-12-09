@@ -52,3 +52,4 @@ intelligence_data/
 /_intel_audit_probe.py
 /_make_fixture.py
 /_patch_integration.py
+agent/

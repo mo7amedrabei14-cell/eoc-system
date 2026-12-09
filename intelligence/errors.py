@@ -58,6 +58,16 @@ class QueryTimeoutError(IntelligenceError):
     http_status = 504
 
 
+class SchemaMigrationError(IntelligenceError):
+    """The namespace schema could not be created or upgraded.
+
+    Raised instead of recording a version the database does not actually have.
+    """
+
+    code = "SCHEMA_MIGRATION_FAILED"
+    http_status = 500
+
+
 class SourceError(IntelligenceError):
     code = "SOURCE_ERROR"
     http_status = 502

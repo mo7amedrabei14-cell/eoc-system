@@ -187,6 +187,9 @@ class TemporalResult:
     comparison: str | None = None
     ambiguous: tuple[str, ...] = ()
     matched: tuple[str, ...] = ()
+    # A month the question named without a year: resolvable only by inventing
+    # one, so the plan asks instead of answering a different period.
+    unspecified_year: bool = False
 
     @property
     def has_span(self) -> bool:
@@ -210,8 +213,15 @@ def _month_window(year: int, month: int) -> tuple[date, date]:
     return date(year, month, 1), date(year, month, calendar.monthrange(year, month)[1])
 
 
-def resolve_preset(preset: str, today: date) -> TemporalSpan | None:
-    """Resolve one named preset. ``None`` when the preset is unknown."""
+def resolve_preset(
+    preset: str, today: date, *, quarter_year: int | None = None
+) -> TemporalSpan | None:
+    """Resolve one named preset. ``None`` when the preset is unknown.
+
+    ``quarter_year`` names the calendar year of a quarter the question stated
+    explicitly ("الربع الثاني من 2026", "Q1 2026"); without it a quarter means
+    the quarter of today.
+    """
     year, month = today.year, today.month
     if preset == "today":
         return TemporalSpan(_iso(today), _iso(today), "today", granularity="day")
@@ -250,9 +260,10 @@ def resolve_preset(preset: str, today: date) -> TemporalSpan | None:
         )
     if preset in _QUARTERS:
         quarter = _QUARTERS[preset]
-        first = date(year, (quarter - 1) * 3 + 1, 1)
+        window_year = quarter_year or year
+        first = date(window_year, (quarter - 1) * 3 + 1, 1)
         last_month = (quarter - 1) * 3 + 3
-        _, end = _month_window(year, last_month)
+        _, end = _month_window(window_year, last_month)
         return TemporalSpan(_iso(first), _iso(end), preset, granularity="range")
     if preset == "last_7_days":
         return TemporalSpan(
@@ -415,6 +426,33 @@ def _single_date(token: str, text: str, *, end: bool) -> date | None:
     return None
 
 
+def is_temporal_token(token: str) -> bool:
+    """True when one token names a period rather than a value to filter on.
+
+    The value resolver reads "in <word>" as a dimension value. A period word in
+    the same position ("in Q4 2026", "في يناير 2026") is time: treating it as a
+    value asked a pointless question and dropped the grouping.
+    """
+    text = fold(token)
+    if not text:
+        return False
+    if re.fullmatch(r"(19|20)\d{2}", text):
+        return True
+    if text in MONTHS or text in _ENGLISH_MONTHS or text in WEEKDAYS:
+        return True
+    if re.fullmatch(r"q[1-4]", text):
+        return True
+    return text in _QUARTERS or text in {preset for _phrase, preset in _PHRASES}
+
+
+def _bare_month(text: str) -> str | None:
+    """A month name the question mentions without any calendar year."""
+    for name in MONTHS:
+        if re.search(rf"\b{re.escape(name)}\b", text):
+            return name
+    return None
+
+
 def _looks_explicit(raw: str) -> bool:
     """True when the phrase names a calendar value rather than a relative one."""
     return bool(re.search(r"\d{4}", str(raw or "")))
@@ -451,12 +489,28 @@ def parse_temporal(text: str, *, today: date | None = None) -> TemporalResult:
                     comparison = comparison or mode
                 break
 
+    # A quarter the question pins to a calendar year is one window. Without
+    # this, "الربع الثاني من 2026" produced the quarter of the current year plus
+    # a bare year, which looked like two conflicting periods.
+    stated_year_match = re.search(r"\b(19\d{2}|20\d{2})\b", normalized)
+    stated_year = int(stated_year_match.group(1)) if stated_year_match else None
+    quarter_preset = None
+    for phrase, preset in _PHRASES:
+        if preset in _QUARTERS and _phrase_in(fold(phrase), normalized):
+            quarter_preset = preset
+            break
+    quarter_year = stated_year if quarter_preset and stated_year else None
+
     candidates: list[TemporalSpan] = []
     for phrase, preset in _PHRASES:
         # Whole-phrase match: without the boundary guard "الشهر" would match
         # inside "الشهري" and invent a period the user never asked for.
         if _phrase_in(fold(phrase), normalized):
-            span = resolve_preset(preset, today)
+            span = resolve_preset(
+                preset,
+                today,
+                quarter_year=quarter_year if preset == quarter_preset else None,
+            )
             if span is not None:
                 candidates.append(
                     TemporalSpan(
@@ -481,6 +535,14 @@ def parse_temporal(text: str, *, today: date | None = None) -> TemporalResult:
         # that the named month belongs to is the same window the user named.
         if explicit.granularity == "year" and explicit.start[:4] == month_span.start[:4]:
             explicit = None
+    if (
+        explicit is not None
+        and quarter_year
+        and explicit.granularity == "year"
+        and explicit.start[:4] == str(quarter_year)
+    ):
+        # The year belongs to the quarter already resolved above.
+        explicit = None
     if explicit is not None:
         candidates.append(explicit)
         matched.append(explicit.raw or explicit.granularity)
@@ -504,6 +566,15 @@ def parse_temporal(text: str, *, today: date | None = None) -> TemporalResult:
         if explicit:
             unique = [explicit[0]]
     if not unique:
+        bare_month = _bare_month(normalized)
+        if bare_month:
+            return TemporalResult(
+                span=None,
+                comparison=comparison,
+                ambiguous=(bare_month,),
+                matched=tuple(dict.fromkeys([*matched, bare_month])),
+                unspecified_year=True,
+            )
         return TemporalResult(
             span=None, comparison=comparison, matched=tuple(dict.fromkeys(matched))
         )
@@ -548,6 +619,7 @@ __all__ = [
     "TemporalResult",
     "TemporalSpan",
     "WEEKDAYS",
+    "is_temporal_token",
     "parse_temporal",
     "resolve_preset",
     "shift_window",

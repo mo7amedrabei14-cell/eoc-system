@@ -6,7 +6,6 @@ import re
 import unicodedata
 from copy import deepcopy
 from datetime import datetime
-from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from pydantic import (
@@ -355,50 +354,6 @@ class StructuredPlanError(ValueError):
     pass
 
 
-def load_system_prompt() -> str:
-    return (Path(__file__).parent / "prompts" / "query_planner_v1.txt").read_text(encoding="utf-8")
-
-
-# Sections that duplicate something already enforced outside the prompt.
-# §2 enumerates the built-in catalog, which is sent in full in the user message;
-# §12 states the JSON contract, which the strict provider schema enforces; §13
-# restates intent/sort invariants that ``Analysis.validate_analysis`` rejects
-# locally before a plan can execute.
-_OMITTED_IN_COMPACT = (
-    "## 2. RUNTIME SEMANTIC CAPABILITY CATALOG",
-    "## 12. STRICT JSON OUTPUT CONTRACT",
-    "## 13. FINAL INTERNAL VALIDATION",
-)
-
-# Groq's free tier caps a request at 8,000 tokens per minute, so the full prompt
-# returns HTTP 413 before the model is ever called. This variant keeps every
-# normative rule and drops the duplicated passages above.
-
-def load_compact_system_prompt() -> str:
-    full = load_system_prompt()
-    kept = []
-    for section in re.split(r"(?m)^(?=## )", full):
-        header = section.splitlines()[0].strip() if section.strip() else ""
-        if any(header.startswith(prefix) for prefix in _OMITTED_IN_COMPACT):
-            continue
-        kept.append(section)
-    compact = "".join(kept)
-    # Worked follow-up example; the normative rules it illustrates stay.
-    compact = re.sub(
-        r"(?ms)^Examples:\n\nPrevious plan:.*?Preserve descending direction\.\n\n",
-        "",
-        compact,
-    )
-    return compact
-
-
-def system_prompt_for_token_budget(max_tokens: int, *, chars_per_token: float = 4.0) -> str:
-    """Full prompt when it fits the provider's request budget, else compact."""
-    full = load_system_prompt()
-    if len(full) <= max_tokens * chars_per_token:
-        return full
-    return load_compact_system_prompt()
-
 
 def validate_query_planner_response(
     payload: Any,
@@ -410,79 +365,12 @@ def validate_query_planner_response(
             context=_validation_context(catalog),
         )
     except ValidationError as exc:
-        raise StructuredPlanError("invalid_model_output") from exc
+        raise StructuredPlanError("invalid_plan_response") from exc
 
 
 def validate_structured_plan(payload: Any, catalog: dict | None = None) -> dict:
     return validate_query_planner_response(payload, catalog).model_dump()
 
-
-def strict_json_schema(model: type[BaseModel], catalog: dict | None = None) -> dict:
-    """Generate Groq strict schema without changing local Pydantic strictness."""
-    schema = model.model_json_schema()
-    context = _validation_context(catalog)
-    annotations_only = {
-        "title", "default", "minLength", "maxLength", "minimum", "maximum",
-        "minItems", "maxItems", "format", "pattern",
-    }
-
-    def normalize(node: Any) -> None:
-        if isinstance(node, dict):
-            for key in annotations_only:
-                node.pop(key, None)
-            alternatives = node.get("anyOf")
-            if isinstance(alternatives, list):
-                has_number = any(
-                    isinstance(option, dict) and option.get("type") == "number"
-                    for option in alternatives
-                )
-                if has_number:
-                    node["anyOf"] = [
-                        option
-                        for option in alternatives
-                        if not (isinstance(option, dict) and option.get("type") == "integer")
-                    ]
-            properties = node.get("properties")
-            if isinstance(properties, dict):
-                node["required"] = list(properties)
-                node["additionalProperties"] = False
-            for child in node.values():
-                normalize(child)
-        elif isinstance(node, list):
-            for child in node:
-                normalize(child)
-
-    normalize(schema)
-    definitions = schema.get("$defs", {})
-    metric_ids = sorted(context["metrics"])
-    dimension_ids = sorted(context["dimensions"])
-    categorical_dimension_ids = sorted(context["categorical_dimensions"])
-    date_dimension_ids = sorted(context["date_dimensions"])
-
-    def apply_enum(node: Any, values: list[str]) -> None:
-        if isinstance(node, dict):
-            node["enum"] = values
-
-    analysis = definitions.get("Analysis", {}).get("properties", {})
-    metrics = analysis.get("metrics", {}).get("items")
-    apply_enum(metrics, metric_ids)
-    for field in ("group_by", "rank_scope"):
-        apply_enum(analysis.get(field, {}).get("items"), dimension_ids)
-    sort_metric = definitions.get("Sort", {}).get("properties", {}).get("metric")
-    apply_enum(sort_metric, metric_ids)
-    categorical_dimension = (
-        definitions.get("CategoricalFilter", {})
-        .get("properties", {})
-        .get("dimension")
-    )
-    apply_enum(categorical_dimension, categorical_dimension_ids)
-    date_dimension = (
-        definitions.get("DateFilter", {})
-        .get("properties", {})
-        .get("dimension")
-    )
-    apply_enum(date_dimension, date_dimension_ids)
-    return schema
 
 
 def public_catalog(catalog: dict) -> dict:
@@ -583,9 +471,6 @@ def latest_current_plan(history: Any, catalog: dict | None = None) -> dict | Non
         except StructuredPlanError:
             return None
     return None
-
-
-GROQ_PLAN_SCHEMA = strict_json_schema(QueryPlannerResponse)
 
 
 def preserve_unchanged_analysis_ids(
@@ -1044,7 +929,7 @@ def response_to_engine_plans(
 
 
 def legacy_plan_to_response(plan: dict) -> dict | None:
-    """Adapt local deterministic fallback output; providers use only v1 directly."""
+    """Adapt a legacy local plan dict into the v1 response contract."""
     if not isinstance(plan, dict) or not isinstance(plan.get("metrics"), list):
         return None
     reverse_metrics = {value: key for key, value in METRIC_TO_REGISTRY.items()}
@@ -1162,7 +1047,6 @@ __all__ = [
     "CategoricalFilter",
     "Clarification",
     "DateFilter",
-    "GROQ_PLAN_SCHEMA",
     "QueryPlannerResponse",
     "Sort",
     "StructuredPlanError",
@@ -1172,11 +1056,9 @@ __all__ = [
     "DIMENSION_TO_REGISTRY",
     "METRIC_TO_REGISTRY",
     "latest_current_plan",
-    "load_system_prompt",
     "public_catalog",
     "preserve_unchanged_analysis_ids",
     "response_to_engine_plans",
-    "strict_json_schema",
     "legacy_plan_to_response",
     "validate_query_planner_response",
     "validate_structured_plan",

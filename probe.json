@@ -1,0 +1,463 @@
+{
+ "عداد المهام": {
+  "key": "eoc-deterministic",
+  "error": "",
+  "payload": {
+   "schema_version": "1.0",
+   "status": "ready",
+   "analyses": [
+    {
+     "id": "A1",
+     "intent": "aggregate",
+     "metrics": [
+      "task_count"
+     ],
+     "group_by": [],
+     "filters": [],
+     "sort": null,
+     "include_requested_groups_without_data": false,
+     "unresolved_concepts": []
+    }
+   ],
+   "clarifications": [],
+   "unsupported_items": []
+  }
+ },
+ "كام مهمة في يناير": {
+  "key": "eoc-deterministic",
+  "error": "",
+  "payload": {
+   "schema_version": "1.0",
+   "status": "clarification_needed",
+   "analyses": [
+    {
+     "id": "A1",
+     "intent": "aggregate",
+     "metrics": [
+      "task_count"
+     ],
+     "group_by": [],
+     "filters": [],
+     "sort": null,
+     "include_requested_groups_without_data": false,
+     "unresolved_concepts": [
+      {
+       "phrase": "يناير",
+       "reason_code": "ambiguous_time_period"
+      }
+     ]
+    }
+   ],
+   "clarifications": [
+    {
+     "analysis_ids": [
+      "A1"
+     ],
+     "question": "أي سنة تقصد لشهر «يناير»؟ لم يُنفَّذ أي تحليل.",
+     "concepts": [
+      {
+       "phrase": "يناير",
+       "reason_code": "ambiguous_time_period"
+      }
+     ],
+     "expected_type": "date_range"
+    }
+   ],
+   "unsupported_items": []
+  }
+ },
+ "عدد المهام في الربع الثاني من 2026": {
+  "key": "eoc-deterministic",
+  "error": "",
+  "payload": {
+   "schema_version": "1.0",
+   "status": "ready",
+   "analyses": [
+    {
+     "id": "A1",
+     "intent": "aggregate",
+     "metrics": [
+      "task_count"
+     ],
+     "group_by": [],
+     "filters": [
+      {
+       "dimension": "task_date",
+       "operator": "between",
+       "start": "2026-04-01",
+       "end": "2026-06-30"
+      }
+     ],
+     "sort": null,
+     "include_requested_groups_without_data": false,
+     "unresolved_concepts": []
+    }
+   ],
+   "clarifications": [],
+   "unsupported_items": []
+  }
+ },
+ "tasks in Q1 2026": {
+  "key": "eoc-deterministic",
+  "error": "",
+  "payload": {
+   "schema_version": "1.0",
+   "status": "ready",
+   "analyses": [
+    {
+     "id": "A1",
+     "intent": "aggregate",
+     "metrics": [
+      "task_count"
+     ],
+     "group_by": [],
+     "filters": [
+      {
+       "dimension": "task_date",
+       "operator": "between",
+       "start": "2026-01-01",
+       "end": "2026-03-31"
+      }
+     ],
+     "sort": null,
+     "include_requested_groups_without_data": false,
+     "unresolved_concepts": []
+    }
+   ],
+   "clarifications": [],
+   "unsupported_items": []
+  }
+ },
+ "number of tasks by branch in Q4 2026": {
+  "key": "eoc-deterministic",
+  "error": "",
+  "payload": {
+   "schema_version": "1.0",
+   "status": "ready",
+   "analyses": [
+    {
+     "id": "A1",
+     "intent": "aggregate",
+     "metrics": [
+      "task_count"
+     ],
+     "group_by": [
+      "branch"
+     ],
+     "filters": [
+      {
+       "dimension": "task_date",
+       "operator": "between",
+       "start": "2026-10-01",
+       "end": "2026-12-31"
+      }
+     ],
+     "sort": null,
+     "include_requested_groups_without_data": false,
+     "unresolved_concepts": []
+    }
+   ],
+   "clarifications": [],
+   "unsupported_items": []
+  }
+ },
+ "عدد المشاركين حسب الفرع في يناير 2026": {
+  "key": "eoc-deterministic",
+  "error": "",
+  "payload": {
+   "schema_version": "1.0",
+   "status": "ready",
+   "analyses": [
+    {
+     "id": "A1",
+     "intent": "aggregate",
+     "metrics": [
+      "participant_count"
+     ],
+     "group_by": [
+      "branch"
+     ],
+     "filters": [
+      {
+       "dimension": "task_date",
+       "operator": "between",
+       "start": "2026-01-01",
+       "end": "2026-01-31"
+      }
+     ],
+     "sort": null,
+     "include_requested_groups_without_data": false,
+     "unresolved_concepts": []
+    }
+   ],
+   "clarifications": [],
+   "unsupported_items": []
+  }
+ },
+ "عدد المهام وعدد المشاركين حسب الفرع": {
+  "key": "eoc-deterministic",
+  "error": "",
+  "payload": {
+   "schema_version": "1.0",
+   "status": "ready",
+   "analyses": [
+    {
+     "id": "A1",
+     "intent": "aggregate",
+     "metrics": [
+      "task_count",
+      "participant_count"
+     ],
+     "group_by": [
+      "branch"
+     ],
+     "filters": [],
+     "sort": null,
+     "include_requested_groups_without_data": false,
+     "unresolved_concepts": []
+    }
+   ],
+   "clarifications": [],
+   "unsupported_items": []
+  }
+ },
+ "إجمالي المتطوعين لكل فرع": {
+  "key": "eoc-deterministic",
+  "error": "",
+  "payload": {
+   "schema_version": "1.0",
+   "status": "ready",
+   "analyses": [
+    {
+     "id": "A1",
+     "intent": "aggregate",
+     "metrics": [
+      "volunteer_count"
+     ],
+     "group_by": [
+      "branch"
+     ],
+     "filters": [],
+     "sort": null,
+     "include_requested_groups_without_data": false,
+     "unresolved_concepts": []
+    }
+   ],
+   "clarifications": [],
+   "unsupported_items": []
+  }
+ },
+ "عايز عدد المهام حسب الفرع": {
+  "key": "eoc-deterministic",
+  "error": "",
+  "payload": {
+   "schema_version": "1.0",
+   "status": "ready",
+   "analyses": [
+    {
+     "id": "A1",
+     "intent": "aggregate",
+     "metrics": [
+      "task_count"
+     ],
+     "group_by": [
+      "branch"
+     ],
+     "filters": [],
+     "sort": null,
+     "include_requested_groups_without_data": false,
+     "unresolved_concepts": []
+    }
+   ],
+   "clarifications": [],
+   "unsupported_items": []
+  }
+ },
+ "المشاركين في الربع الثالث من 2026": {
+  "key": "eoc-deterministic",
+  "error": "",
+  "payload": {
+   "schema_version": "1.0",
+   "status": "ready",
+   "analyses": [
+    {
+     "id": "A1",
+     "intent": "aggregate",
+     "metrics": [
+      "participant_count"
+     ],
+     "group_by": [],
+     "filters": [
+      {
+       "dimension": "task_date",
+       "operator": "between",
+       "start": "2026-07-01",
+       "end": "2026-09-30"
+      }
+     ],
+     "sort": null,
+     "include_requested_groups_without_data": false,
+     "unresolved_concepts": []
+    }
+   ],
+   "clarifications": [],
+   "unsupported_items": []
+  }
+ },
+ "tasks and services by branch": {
+  "key": "eoc-deterministic",
+  "error": "",
+  "payload": {
+   "schema_version": "1.0",
+   "status": "clarification_needed",
+   "analyses": [
+    {
+     "id": "A1",
+     "intent": "aggregate",
+     "metrics": [
+      "task_count",
+      "service_totals"
+     ],
+     "group_by": [
+      "branch"
+     ],
+     "filters": [],
+     "sort": null,
+     "include_requested_groups_without_data": false,
+     "unresolved_concepts": [
+      {
+       "phrase": "The requested metrics come from more than one dataset; pick one.",
+       "reason_code": "ambiguous_metric"
+      }
+     ]
+    }
+   ],
+   "clarifications": [
+    {
+     "analysis_ids": [
+      "A1"
+     ],
+     "question": "The requested metrics come from more than one dataset; pick one.",
+     "concepts": [
+      {
+       "phrase": "The requested metrics come from more than one dataset; pick one.",
+       "reason_code": "ambiguous_metric"
+      }
+     ],
+     "expected_type": "metric"
+    }
+   ],
+   "unsupported_items": []
+  }
+ },
+ "عدد المهام والخدمات حسب الفرع": {
+  "key": "eoc-deterministic",
+  "error": "",
+  "payload": {
+   "schema_version": "1.0",
+   "status": "clarification_needed",
+   "analyses": [
+    {
+     "id": "A1",
+     "intent": "aggregate",
+     "metrics": [
+      "task_count",
+      "service_totals"
+     ],
+     "group_by": [
+      "branch"
+     ],
+     "filters": [],
+     "sort": null,
+     "include_requested_groups_without_data": false,
+     "unresolved_concepts": [
+      {
+       "phrase": "المقاييس المطلوبة من أكثر من مصدر بيانات؛ حدّد مصدرًا واحدًا.",
+       "reason_code": "ambiguous_metric"
+      }
+     ]
+    }
+   ],
+   "clarifications": [
+    {
+     "analysis_ids": [
+      "A1"
+     ],
+     "question": "المقاييس المطلوبة من أكثر من مصدر بيانات؛ حدّد مصدرًا واحدًا.",
+     "concepts": [
+      {
+       "phrase": "المقاييس المطلوبة من أكثر من مصدر بيانات؛ حدّد مصدرًا واحدًا.",
+       "reason_code": "ambiguous_metric"
+      }
+     ],
+     "expected_type": "metric"
+    }
+   ],
+   "unsupported_items": []
+  }
+ },
+ "average participants per task by branch in Q2 2026": {
+  "key": "eoc-deterministic",
+  "error": "",
+  "payload": {
+   "schema_version": "1.0",
+   "status": "ready",
+   "analyses": [
+    {
+     "id": "A1",
+     "intent": "aggregate",
+     "metrics": [
+      "avg_participants_per_task"
+     ],
+     "group_by": [
+      "branch"
+     ],
+     "filters": [
+      {
+       "dimension": "task_date",
+       "operator": "between",
+       "start": "2026-04-01",
+       "end": "2026-06-30"
+      }
+     ],
+     "sort": null,
+     "include_requested_groups_without_data": false,
+     "unresolved_concepts": []
+    }
+   ],
+   "clarifications": [],
+   "unsupported_items": []
+  }
+ },
+ "غير المتطوعين في الربع الرابع من 2025": {
+  "key": "eoc-deterministic",
+  "error": "",
+  "payload": {
+   "schema_version": "1.0",
+   "status": "ready",
+   "analyses": [
+    {
+     "id": "A1",
+     "intent": "aggregate",
+     "metrics": [
+      "non_volunteer_count"
+     ],
+     "group_by": [],
+     "filters": [
+      {
+       "dimension": "task_date",
+       "operator": "between",
+       "start": "2025-10-01",
+       "end": "2025-12-31"
+      }
+     ],
+     "sort": null,
+     "include_requested_groups_without_data": false,
+     "unresolved_concepts": []
+    }
+   ],
+   "clarifications": [],
+   "unsupported_items": []
+  }
+ }
+}

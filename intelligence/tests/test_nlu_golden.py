@@ -74,7 +74,10 @@ def test_golden_case(interpreter, catalog, question, outcome, intent, metrics, g
             assert payload["clarifications"], question
         return
 
-    analysis = _analysis(payload)
+    # Every ready question in this corpus asks for exactly one analysis; the
+    # count is part of the expectation, so a second unrequested analysis fails.
+    assert len(payload["analyses"]) == 1, (question, len(payload["analyses"]))
+    analysis = payload["analyses"][0]
     assert analysis["intent"] == intent, (question, analysis)
     # The contract speaks contract ids; the cases speak registry ids.
     assert tuple(to_registry_metric(item) for item in analysis["metrics"]) == metrics, (
@@ -103,7 +106,11 @@ def test_golden_follow_up(interpreter, catalog, first, follow_up, metrics, group
         follow_up, previous, interpreter.registry, values=interpreter.values
     )
     assert updated is not None, (first, follow_up)
-    analysis = _analysis(updated)
+    # A follow-up resolves to the same complete contract as a first question.
+    assert updated["status"] == "ready", (first, follow_up, updated["status"])
+    assert len(updated["analyses"]) == 1, (first, follow_up, updated)
+    analysis = updated["analyses"][0]
+    assert analysis["unresolved_concepts"] in ([], None), (first, follow_up, analysis)
     assert (
         tuple(to_registry_metric(item) for item in analysis["metrics"]) == metrics
     ), (first, follow_up, analysis)
@@ -157,17 +164,21 @@ def test_every_ready_plan_is_complete(interpreter, catalog):
             continue
         payload = _payload(interpreter, catalog, question)
         assert payload["status"] == "ready", question
-        analysis = _analysis(payload)
-        assert analysis["unresolved_concepts"] in ([], None), (question, analysis)
-        assert analysis["metrics"], (question, analysis)
-        for item in analysis["filters"]:
-            assert item["operator"] in ("in", "not_in", "between"), (question, item)
-            if item["operator"] == "between":
-                assert item["start"] and item["end"], (question, item)
-                assert item["start"] <= item["end"], (question, item)
-            else:
-                assert item["values"], (question, item)
-                assert all(isinstance(value, str) and value for value in item["values"])
+        # Every emitted analysis must be complete, not only the first one.
+        for analysis in payload["analyses"]:
+            assert analysis["unresolved_concepts"] in ([], None), (question, analysis)
+            assert analysis["metrics"], (question, analysis)
+            for item in analysis["filters"]:
+                assert item["operator"] in ("in", "not_in", "between"), (question, item)
+                if item["operator"] == "between":
+                    assert item["start"] and item["end"], (question, item)
+                    assert item["start"] <= item["end"], (question, item)
+                else:
+                    assert item["values"], (question, item)
+                    assert all(
+                        isinstance(value, str) and value for value in item["values"]
+                    ), (question, item)
+            assert not analysis.get("clarifications"), (question, analysis)
 
 
 def test_a_metric_never_disappears(interpreter, catalog):
@@ -249,3 +260,64 @@ def test_services_by_category_uses_the_service_category(interpreter, catalog):
     assert tuple(
         to_registry_metric(item) for item in analysis["metrics"]
     ) == ("service_counts_total",), analysis
+
+
+# ── explicit calendar windows ────────────────────────────────────────────────
+# The resolved boundaries, not just the presence of a date filter: a quarter
+# mapped to the wrong three months is a wrong answer that looks right.
+TEMPORAL_CASES = [
+    ("عدد المهام في الربع الثاني من 2026", "2026-04-01", "2026-06-30"),
+    ("tasks in Q1 2026", "2026-01-01", "2026-03-31"),
+    ("number of tasks by branch in Q4 2026", "2026-10-01", "2026-12-31"),
+    ("غير المتطوعين في الربع الرابع من 2025", "2025-10-01", "2025-12-31"),
+    ("عدد المشاركين حسب الفرع في يناير 2026", "2026-01-01", "2026-01-31"),
+]
+
+
+@pytest.mark.parametrize(
+    "question,start,end", TEMPORAL_CASES, ids=[case[0] for case in TEMPORAL_CASES]
+)
+def test_explicit_period_boundaries_are_exact(interpreter, catalog, question, start, end):
+    payload = _payload(interpreter, catalog, question)
+    assert payload["status"] == "ready", (question, payload)
+    windows = [
+        item
+        for item in _analysis(payload)["filters"]
+        if item["operator"] == "between"
+    ]
+    assert len(windows) == 1, (question, windows)
+    assert (windows[0]["start"], windows[0]["end"]) == (start, end), (question, windows)
+
+
+@pytest.mark.parametrize(
+    "question",
+    (
+        "كام مهمة في يناير",
+        "tasks in January",
+        "عدد المهام في فبراير",
+    ),
+)
+def test_a_month_without_a_year_asks_instead_of_dropping_the_date(
+    interpreter, catalog, question
+):
+    """A ready answer to "in January" would silently answer some other January."""
+
+    payload = _payload(interpreter, catalog, question)
+    assert payload["status"] == "clarification_needed", (question, payload)
+    assert payload["clarifications"], question
+    assert not payload["analyses"] or all(
+        not item.get("date_range") for item in payload["analyses"]
+    ), (question, payload)
+
+
+@pytest.mark.parametrize(
+    "question",
+    ("tasks and services by branch", "عدد المهام والخدمات حسب الفرع"),
+)
+def test_cross_dataset_questions_ask_instead_of_joining(interpreter, catalog, question):
+    """Two datasets with no approved relationship must not be joined by guesswork."""
+
+    payload = _payload(interpreter, catalog, question)
+    assert payload["status"] == "clarification_needed", (question, payload)
+    assert payload["clarifications"], question
+    assert payload["unsupported_items"] == [], question

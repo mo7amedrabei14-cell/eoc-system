@@ -24,6 +24,7 @@ import threading
 from dataclasses import dataclass, field
 from typing import Iterable, Sequence
 
+from intelligence.eoc.registry_factory import field_usage
 from intelligence.nlu.normalize import compact, fold, lemma_key
 
 # ── roles ────────────────────────────────────────────────────────────────
@@ -671,35 +672,52 @@ def build_catalog(
             approval = APPROVED if status == APPROVED else (
                 REJECTED if status == REJECTED else PENDING
             )
-            # A numeric column stays unreviewed: the schema refresh may record
-            # what it found, but only an Owner may decide it is a measure.
-            if kind == "numeric":
-                role = ROLE_METRIC if approval == APPROVED else ROLE_UNREVIEWED_NUMERIC
-            elif kind == "identifier":
-                role = ROLE_IDENTIFIER
-            elif kind == "free_text":
-                role = ROLE_FREE_TEXT
-            elif kind == "categorical":
-                role = ROLE_DIMENSION
+            # The same rule the registry uses decides whether this field is
+            # analysable at all. A field the registry skips is described to the
+            # parser as something it must not match.
+            usage = field_usage(item)
+            if usage is None:
+                role = (
+                    ROLE_UNREVIEWED_NUMERIC
+                    if kind == "numeric"
+                    else ROLE_IDENTIFIER
+                    if kind == "identifier"
+                    else ROLE_FREE_TEXT
+                )
+                aggregation = ""
             else:
-                role = ROLE_FREE_TEXT
-            if role == ROLE_DIMENSION and approval != APPROVED:
-                role = ROLE_FREE_TEXT
+                role, aggregation = usage
+            # The Owner's labels and aliases are what may be matched; the raw
+            # header is only a fallback for a field approved without relabelling.
+            label_ar = str(item.get("label_ar") or "").strip() or header
+            label_en = str(item.get("label_en") or "").strip() or header
+            aliases = tuple(
+                dict.fromkeys(
+                    [
+                        *(
+                            str(alias).strip()
+                            for alias in (item.get("aliases") or [])
+                            if str(alias).strip()
+                        ),
+                        label_ar,
+                        label_en,
+                        header,
+                    ]
+                )
+            )
             specs.append(
                 FieldSpec(
                     id=field_id,
-                    label_ar=header,
-                    label_en=header,
+                    label_ar=label_ar,
+                    label_en=label_en,
                     role=role,
                     dataset="tasks",
                     data_type=kind or "text",
-                    aliases=(header,),
+                    aliases=aliases,
                     description=str(item.get("reason") or ""),
                     group="حقول المصدر" if language != "en" else "Source fields",
-                    allowed_operations=(
-                        _KIND_AGGREGATIONS[ROLE_METRIC] if role == ROLE_METRIC else ()
-                    ),
-                    aggregation="SUM" if role == ROLE_METRIC else "",
+                    allowed_operations=_KIND_AGGREGATIONS.get(role, ()),
+                    aggregation=aggregation,
                     sensitivity="identifier" if role == ROLE_IDENTIFIER else "normal",
                     approval=approval,
                     groupable=role == ROLE_DIMENSION,

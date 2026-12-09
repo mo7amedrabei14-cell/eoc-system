@@ -17,6 +17,50 @@ from intelligence.eoc import mapping as m
 from intelligence.models import DimensionDef, MetricDef
 from intelligence.registry import MetadataRegistry
 
+# ── governed-field rules ────────────────────────────────────────────────
+# One definition of "a discovered column the registry may query", shared by the
+# Owner API (validation and availability), the registry (what is built) and the
+# parser catalog (what may be matched). One rule is what makes
+# ``available_for_analysis`` mean something instead of being a second opinion.
+GOVERNED_ROLES = frozenset({"dimension", "metric"})
+NUMERIC_AGGREGATIONS = frozenset({"SUM", "AVG", "MIN", "MAX"})
+COUNT_AGGREGATIONS = frozenset({"COUNT", "COUNT_DISTINCT"})
+GOVERNED_AGGREGATIONS = NUMERIC_AGGREGATIONS | COUNT_AGGREGATIONS
+GOVERNED_KINDS = frozenset({"categorical", "numeric"})
+
+
+def field_usage(field: dict) -> tuple[str, str] | None:
+    """``(role, aggregation)`` when the registry exposes this field, else ``None``.
+
+    A discovery is not a decision. The column must be approved, its source type
+    must be one the engine can query, and its semantics must be coherent. In
+    particular a numeric column does not become a measure because an
+    aggregation was chosen: an Owner must also say that it is a measure.
+    """
+    if str(field.get("status") or "").strip().lower() != "approved":
+        return None
+    kind = str(field.get("kind") or "").strip().lower()
+    if kind not in GOVERNED_KINDS:
+        # Identifiers, constants and unknown types never enter a catalog.
+        return None
+    role = str(field.get("role") or "").strip().lower()
+    aggregation = str(field.get("aggregation") or "").strip().upper()
+    if not role:
+        # An approved classification is a dimension. A number needs an explicit
+        # decision, so an un-roled numeric column stays out of the catalog.
+        return ("dimension", "") if kind == "categorical" else None
+    if role == "metric":
+        # SUM/AVG/MIN/MAX are only meaningful on numbers, so a measure must be a
+        # numeric column and must name an operation the engine can execute.
+        if kind != "numeric" or aggregation not in GOVERNED_AGGREGATIONS:
+            return None
+        return role, aggregation
+    if role == "dimension":
+        if kind != "categorical":
+            return None
+        return role, ""
+    return None
+
 
 def _discovered_fields(repository) -> tuple[list[DimensionDef], list[MetricDef], dict[str, tuple[str, ...]], dict[str, tuple[str, ...]]]:
     """Verified, queryable source fields and approved custom measures from the last published sync."""
@@ -27,16 +71,15 @@ def _discovered_fields(repository) -> tuple[list[DimensionDef], list[MetricDef],
     except Exception:  # noqa: BLE001 - a missing catalog just means no extras
         return [], [], {}, {}
 
-    # Only operations the registry can execute, and only when an Owner chose one.
-    ALLOWED_GOVERNED_AGGS = {"SUM", "AVG", "MIN", "MAX", "COUNT", "COUNT_DISTINCT"}
-
     dimensions: list[DimensionDef] = []
     metrics: list[MetricDef] = []
     dim_hints: dict[str, tuple[str, ...]] = {}
     metric_hints: dict[str, tuple[str, ...]] = {}
     for field in fields:
-        if field.get("status") != "approved":
+        usage = field_usage(field)
+        if usage is None:
             continue
+        role, aggregation = usage
         field_id = str(field.get("field_id") or "")
         header = str(field.get("header") or "").strip()
         kind = field.get("kind")
@@ -47,16 +90,10 @@ def _discovered_fields(repository) -> tuple[list[DimensionDef], list[MetricDef],
         label_ar = str(field.get("label_ar") or "").strip() or header
         label_en = str(field.get("label_en") or "").strip() or header
         aliases = tuple(str(item).strip() for item in (field.get("aliases") or ()) if str(item).strip())
-        role = str(field.get("role") or "").strip().lower()
-        if not role:
-            role = "dimension" if kind == "categorical" else "metric"
-
+        # ``role`` and ``aggregation`` come from the shared rule, so the
+        # registry can never expose a combination the Owner API refuses.
         if role == "metric":
-            agg = str(field.get("aggregation") or "").upper()
-            # A numeric column is not a measure until an Owner names its
-            # aggregation. Falling back to SUM would invent a business meaning.
-            if agg not in ALLOWED_GOVERNED_AGGS:
-                continue
+            agg = aggregation
             metric_id = field_id if field_id.endswith("_total") else f"{field_id}_total"
             metrics.append(
                 MetricDef(

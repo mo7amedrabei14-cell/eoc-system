@@ -17,7 +17,7 @@ from typing import Any, Iterable, Sequence
 
 from intelligence import version
 from intelligence.eoc.schema import FACT_COLUMNS, statements as schema_statements
-from intelligence.errors import NotFoundError
+from intelligence.errors import NotFoundError, SchemaMigrationError
 
 
 # Incremented whenever a snapshot is published or retired in this process. The
@@ -84,46 +84,101 @@ class Repository:
         return self.adapter.table_ref(f"{self.ns}.{name}")
 
     # ── schema ──
+    # Columns a namespace created before the current schema version may lack.
+    # Checked, added, then re-checked before the version is recorded.
+    _REQUIRED_COLUMNS: dict[str, tuple[tuple[str, str], ...]] = {
+        "fact_tasks": (("extras", "text"),),
+        "source_fields": (
+            ("label_ar", "text"),
+            ("label_en", "text"),
+            ("role", "text"),
+            ("aggregation", "text"),
+            ("unit", "text"),
+            ("aliases", "text"),
+            ("review_note", "text"),
+            ("reviewed_by", "text"),
+            ("reviewed_at", "text"),
+        ),
+    }
+
     def ensure_schema(self) -> int:
+        """Create or upgrade the namespace, then record the version.
+
+        The version is written only after every required column has been
+        verified, so a half-applied migration can never advertise a schema the
+        database does not have. Repeating the call is a no-op; existing rows are
+        never rewritten (new columns are added as NULL).
+        """
         self.adapter.script(schema_statements(self.adapter, self.ns))
-        # Additive, idempotent column migrations for namespaces created before a
-        # column existed. SQLite has no ``ADD COLUMN IF NOT EXISTS``.
-        self._ensure_column("fact_tasks", "extras", self.adapter.types()["text"])
-        # Field-governance metadata (schema version 4). Additive only: an older
-        # namespace keeps its rows and gains the columns as NULL.
-        for column in (
-            "label_ar",
-            "label_en",
-            "role",
-            "aggregation",
-            "unit",
-            "aliases",
-            "review_note",
-            "reviewed_by",
-            "reviewed_at",
-        ):
-            self._ensure_column("source_fields", column, self.adapter.types()["text"])
-        existing = self.adapter.query(
-            f"SELECT version FROM {self._t('schema_version')} ORDER BY version DESC LIMIT 1"
-        )
-        current = int(existing[0][0]) if existing else 0
-        if current < version.SCHEMA_VERSION:
-            self.adapter.execute(
-                f"INSERT INTO {self._t('schema_version')} (version, applied_at) VALUES (%s, %s)"
-                if self.adapter.dialect == "postgresql"
-                else f"INSERT OR IGNORE INTO {self._t('schema_version')} (version, applied_at) VALUES (?, ?)",
-                [version.SCHEMA_VERSION, now_iso()],
+        for table, columns in self._REQUIRED_COLUMNS.items():
+            present = self._column_names(table)
+            for column, type_key in columns:
+                if column in present:
+                    continue
+                self._add_column(table, column, self.adapter.types()[type_key])
+        missing = {
+            table: [column for column, _ in columns if column not in self._column_names(table)]
+            for table, columns in self._REQUIRED_COLUMNS.items()
+        }
+        missing = {table: columns for table, columns in missing.items() if columns}
+        if missing:
+            raise SchemaMigrationError(
+                "schema migration did not complete",
+                detail=", ".join(
+                    f"{table}:{','.join(columns)}" for table, columns in missing.items()
+                ),
             )
+        current = self.schema_version()
+        if current < version.SCHEMA_VERSION:
+            if self.adapter.dialect == "postgresql":
+                self.adapter.execute(
+                    f"INSERT INTO {self._t('schema_version')} (version, applied_at) "
+                    f"VALUES (%s, %s) ON CONFLICT (version) DO NOTHING",
+                    [version.SCHEMA_VERSION, now_iso()],
+                )
+            else:
+                self.adapter.execute(
+                    f"INSERT OR IGNORE INTO {self._t('schema_version')} (version, applied_at) "
+                    f"VALUES (?, ?)",
+                    [version.SCHEMA_VERSION, now_iso()],
+                )
             current = version.SCHEMA_VERSION
         return current
 
-    def _ensure_column(self, table: str, column: str, column_type: str) -> None:
+    def _column_names(self, table: str) -> set[str]:
+        """Columns the engine actually reports for one namespace table."""
+        schema = "main" if self.adapter.dialect == "sqlite" else self.ns
         try:
-            self.adapter.execute(
-                f"ALTER TABLE {self._t(table)} ADD COLUMN {self.adapter.quote(column)} {column_type}"
-            )
-        except Exception:  # noqa: BLE001 - already present, or engine lacks ALTER
-            pass
+            tables = self.adapter.list_tables(schema)
+        except Exception as exc:  # noqa: BLE001 - inspection must fail loudly
+            raise SchemaMigrationError(
+                "schema inspection failed", detail=str(exc)
+            ) from exc
+        for meta in tables:
+            if meta.name == table:
+                return {column.name for column in meta.columns}
+        return set()
+
+    def _add_column(self, table: str, column: str, column_type: str) -> None:
+        """Add one column; only "already exists" is tolerated.
+
+        A real failure (permissions, a lock, an engine that cannot ALTER) is
+        raised, never swallowed: ``ensure_schema`` must not record a version on
+        top of a migration that did not happen.
+        """
+        sql = (
+            f"ALTER TABLE {self._t(table)} ADD COLUMN "
+            f"{self.adapter.quote(column)} {column_type}"
+        )
+        try:
+            self.adapter.execute(sql)
+        except Exception as exc:  # noqa: BLE001 - narrow re-raise below
+            message = str(exc).lower()
+            if "duplicate column" in message or "already exists" in message:
+                return
+            raise SchemaMigrationError(
+                f"could not add column {table}.{column}", detail=str(exc)
+            ) from exc
 
     def schema_version(self) -> int:
         rows = self.adapter.query(

@@ -35,7 +35,9 @@ from dependencies import security
 from intelligence.adapters.drive import GoogleDriveAdapter
 from intelligence.contracts import CAP_ANALYZE, CAP_AUDIT, CAP_CONFIGURE, CAP_SYNC, Principal
 from intelligence.errors import AuthorizationError, ConfigurationError, IntelligenceError, SourceError
+from intelligence.eoc.registry_factory import GOVERNED_AGGREGATIONS, field_usage
 from intelligence.models import DateRange, Filter
+from intelligence.nlu.normalize import compact
 from intelligence.secrets import decrypt_secret, encrypt_secret
 from intelligence.service import get_service
 
@@ -674,7 +676,43 @@ def toggle_metric(
 # ─────────────────────── semantic field governance ───────────────────────
 _FIELD_STATUSES = {"approved", "rejected", "pending", "needs_review", "not_exposed"}
 _FIELD_ROLES = {"dimension", "metric", ""}
-_FIELD_AGGS = {"SUM", "AVG", "MIN", "MAX", "COUNT", "COUNT_DISTINCT"}
+_FIELD_AGGS = GOVERNED_AGGREGATIONS
+
+
+def _label_key(value: str) -> str:
+    """One normalization for every label and alias comparison."""
+    return compact(value)
+
+
+def _field_label_keys(field: dict) -> set[str]:
+    values = [
+        field.get("header"),
+        field.get("label_ar"),
+        field.get("label_en"),
+        *(field.get("aliases") or []),
+    ]
+    return {key for key in (_label_key(str(value or "")) for value in values) if key}
+
+
+def _label_conflicts(field_id: str, labels: list[str], others) -> list[dict]:
+    """Other approved fields whose matchable labels fold onto ``labels``.
+
+    A clash is reported, never resolved: silently preferring one field would make
+    the same phrase mean different things in different questions.
+    """
+    proposed = {_label_key(label) for label in labels if _label_key(label)}
+    if not proposed:
+        return []
+    conflicts = []
+    for other in others:
+        if other["field_id"] == field_id:
+            continue
+        if str(other.get("status") or "").strip().lower() != "approved":
+            continue
+        shared = proposed & _field_label_keys(other)
+        if shared:
+            conflicts.append({"field_id": other["field_id"], "labels": sorted(shared)})
+    return conflicts
 
 
 def _governed_field_payload(field: dict) -> dict:
@@ -701,13 +739,9 @@ def _governed_field_payload(field: dict) -> dict:
         # Discovery, approval and availability are three different things and
         # the interface must be able to show them separately.
         "discovered": bool(field["field_id"]),
-        "available_for_analysis": bool(
-            field["status"] == "approved"
-            and (
-                field["kind"] == "categorical"
-                or (field["role"] == "metric" and field["aggregation"] in _FIELD_AGGS)
-            )
-        ),
+        # Computed by the same rule the registry uses, so the Owner panel can
+        # never claim a field is analysable when the registry skips it.
+        "available_for_analysis": field_usage(field) is not None,
     }
 
 
@@ -781,7 +815,8 @@ def update_owner_field(
             aliases.append(alias)
 
     if status == "approved":
-        if field["kind"] in ("identifier", "constant"):
+        kind = str(field["kind"] or "").strip().lower()
+        if kind in ("identifier", "constant"):
             raise HTTPException(
                 status_code=422,
                 detail={
@@ -789,22 +824,54 @@ def update_owner_field(
                     "message": "لا يمكن اعتماد حقل معرّف أو ثابت كبعد أو مقياس.",
                 },
             )
-        if role == "metric" and aggregation not in _FIELD_AGGS:
-            raise HTTPException(
-                status_code=422,
-                detail={
-                    "code": "AGGREGATION_REQUIRED",
-                    "message": "اعتماد مقياس رقمي يتطلب اختيار عملية تجميع صريحة.",
-                },
-            )
         if not role:
             role = "dimension"
-        if role == "dimension" and field["kind"] == "numeric":
+        if role == "metric":
+            # A measure must be a number *and* name an operation: choosing an
+            # aggregation on a text column does not make it a metric.
+            if kind != "numeric":
+                raise HTTPException(
+                    status_code=422,
+                    detail={
+                        "code": "INVALID_ROLE",
+                        "message": "لا يُعتمد المقياس إلا على حقل رقمي.",
+                    },
+                )
+            if aggregation not in _FIELD_AGGS:
+                raise HTTPException(
+                    status_code=422,
+                    detail={
+                        "code": "AGGREGATION_REQUIRED",
+                        "message": "اعتماد مقياس رقمي يتطلب اختيار عملية تجميع صريحة.",
+                    },
+                )
+        elif role == "dimension":
+            if kind != "categorical":
+                raise HTTPException(
+                    status_code=422,
+                    detail={
+                        "code": "INVALID_ROLE",
+                        "message": "لا يُعتمد البعد التصنيفي إلا على حقل نصي مصنَّف.",
+                    },
+                )
+            if aggregation:
+                raise HTTPException(
+                    status_code=422,
+                    detail={
+                        "code": "INVALID_ROLE",
+                        "message": "البعد التصنيفي لا يقبل عملية تجميع.",
+                    },
+                )
+        conflicts = _label_conflicts(
+            field_id, [label_ar, label_en, *aliases], known.values()
+        )
+        if conflicts:
             raise HTTPException(
                 status_code=422,
                 detail={
-                    "code": "INVALID_ROLE",
-                    "message": "حقل رقمي لا يُعتمد كبعد تصنيفي.",
+                    "code": "ALIAS_CONFLICT",
+                    "message": "هذه التسمية أو هذا الاسم البديل مستخدم بالفعل في حقل معتمد آخر.",
+                    "conflicts": conflicts,
                 },
             )
 

@@ -242,4 +242,24 @@ EXTRA_CASES: list[tuple[str, str, str, tuple[str, ...], tuple[str, ...], tuple[s
     ("لماذا انخفض عدد المهام؟", UNSUPPORTED, AG, (), (), ()),
     ("why did tasks drop last month", UNSUPPORTED, AG, (), (), ()),
     ("أرسل التقرير على الإيميل", UNSUPPORTED, AG, (), (), ()),
+
+    # ── A quarter the question pins to its year ──────────────────────────
+    ("عدد المهام في الربع الثاني من 2026", READY, AG, ("tasks_count",), (), ()),
+    ("عدد المشاركين في الربع الأول من 2026", READY, AG, ("participants_total",), (), ()),
+    ("المشاركين في الربع الثالث من 2026", READY, AG, ("participants_total",), (), ()),
+    ("غير المتطوعين في الربع الرابع من 2025", READY, AG, ("non_volunteers_total",), (), ()),
+    ("tasks in Q1 2026", READY, AG, ("tasks_count",), (), ()),
+    ("number of tasks by branch in Q4 2026", READY, AG, ("tasks_count",), ("branch",), ()),
+    ("average participants per task by branch in Q2 2026", READY, AG, ("avg_participants_per_task",), ("branch",), ()),
+
+    # ── Grouping combined with an explicit filter or several measures ────
+    ("عدد المشاركين حسب الفرع في يناير 2026", READY, AG, ("participants_total",), ("branch",), ()),
+    ("عدد المهام وعدد المشاركين حسب الفرع", READY, AG, ("tasks_count", "participants_total"), ("branch",), ()),
+    ("إجمالي المتطوعين لكل فرع", READY, AG, ("volunteers_total",), ("branch",), ()),
+    ("عايز عدد المهام حسب الفرع", READY, AG, ("tasks_count",), ("branch",), ()),
+
+    # ── Unresolvable periods and cross-dataset requests ask, never guess ─
+    ("كام مهمة في يناير", CLARIFY, AG, (), (), ()),
+    ("tasks and services by branch", CLARIFY, AG, (), (), ()),
+    ("عدد المهام والخدمات حسب الفرع", CLARIFY, AG, (), (), ()),
 ]

@@ -42,7 +42,7 @@ from intelligence.nlu.plan import (
     PlanOutcome,
     UnsupportedItem,
 )
-from intelligence.nlu.temporal import parse_temporal, system_today
+from intelligence.nlu.temporal import is_temporal_token, parse_temporal, system_today
 from intelligence.nlu.tokens import tokenize
 
 # Value words that are numerals, used for Top-N ("أعلى خمسة فروع").
@@ -180,13 +180,23 @@ def parse(
     # ── 5. time ──
     temporal = parse_temporal(normalized.text, today=today or system_today(timezone))
     if temporal.ambiguous:
+        if temporal.unspecified_year:
+            # "في يناير" without a year has no correct answer yet. Guessing the
+            # current year would answer a period the user never named.
+            question = (
+                "أي سنة تقصد لشهر «" + temporal.ambiguous[0] + "»؟ لم يُنفَّذ أي تحليل."
+                if plan.language != "en"
+                else "Which year do you mean for " + temporal.ambiguous[0] + "? Nothing was executed."
+            )
+        else:
+            question = (
+                "السؤال يحتوي أكثر من فترة زمنية. أي فترة تريد: " + " / ".join(temporal.ambiguous)
+                if plan.language != "en"
+                else "The question names more than one period (" + " / ".join(temporal.ambiguous) + "). Which one?"
+            )
         plan.clarifications.append(
             ClarificationRequest(
-                question=(
-                    "السؤال يحتوي أكثر من فترة زمنية. أي فترة تريد: " + " / ".join(temporal.ambiguous)
-                )
-                if plan.language != "en"
-                else "The question names more than one period (" + " / ".join(temporal.ambiguous) + "). Which one?",
+                question=question,
                 reason_code="ambiguous_time_period",
                 phrase=" / ".join(temporal.ambiguous),
                 expected_type="date_range",
@@ -553,9 +563,9 @@ def _read_dimensions(chunks, catalog: SemanticCatalog, values):
                 cursor += 1
                 continue
             if nxt.kind is ChunkKind.WORD:
-                # A word that belongs to a catalog label describes a field; it is
-                # never a value to filter on.
-                if not catalog.is_vocabulary(nxt.text):
+                # A word that belongs to a catalog label describes a field, and a
+                # period word describes time; neither is a value to filter on.
+                if not catalog.is_vocabulary(nxt.text) and not is_temporal_token(nxt.text):
                     values_found.append(nxt.text)
             cursor += 1
 

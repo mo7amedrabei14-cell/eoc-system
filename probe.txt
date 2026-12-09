@@ -1,0 +1,45 @@
+Q: عداد المهام
+  status: ready
+  A: aggregate | metrics=['task_count'] | groups=[] | filters=[] | sort=None | top_n=None
+Q: كام مهمة في يناير
+  status: clarification_needed
+  A: aggregate | metrics=['task_count'] | groups=[] | filters=[] | sort=None | top_n=None
+  clar: ['أي سنة تقصد لشهر «يناير»؟ لم يُنفَّذ أي تحليل.']
+Q: عدد المهام في الربع الثاني من 2026
+  status: ready
+  A: aggregate | metrics=['task_count'] | groups=[] | filters=[{'dimension': 'task_date', 'operator': 'between', 'start': '2026-04-01', 'end': '2026-06-30'}] | sort=None | top_n=None
+Q: tasks in Q1 2026
+  status: ready
+  A: aggregate | metrics=['task_count'] | groups=[] | filters=[{'dimension': 'task_date', 'operator': 'between', 'start': '2026-01-01', 'end': '2026-03-31'}] | sort=None | top_n=None
+Q: number of tasks by branch in Q4 2026
+  status: ready
+  A: aggregate | metrics=['task_count'] | groups=['branch'] | filters=[{'dimension': 'task_date', 'operator': 'between', 'start': '2026-10-01', 'end': '2026-12-31'}] | sort=None | top_n=None
+Q: عدد المشاركين حسب الفرع في يناير 2026
+  status: ready
+  A: aggregate | metrics=['participant_count'] | groups=['branch'] | filters=[{'dimension': 'task_date', 'operator': 'between', 'start': '2026-01-01', 'end': '2026-01-31'}] | sort=None | top_n=None
+Q: عدد المهام وعدد المشاركين حسب الفرع
+  status: ready
+  A: aggregate | metrics=['task_count', 'participant_count'] | groups=['branch'] | filters=[] | sort=None | top_n=None
+Q: إجمالي المتطوعين لكل فرع
+  status: ready
+  A: aggregate | metrics=['volunteer_count'] | groups=['branch'] | filters=[] | sort=None | top_n=None
+Q: عايز عدد المهام حسب الفرع
+  status: ready
+  A: aggregate | metrics=['task_count'] | groups=['branch'] | filters=[] | sort=None | top_n=None
+Q: المشاركين في الربع الثالث من 2026
+  status: ready
+  A: aggregate | metrics=['participant_count'] | groups=[] | filters=[{'dimension': 'task_date', 'operator': 'between', 'start': '2026-07-01', 'end': '2026-09-30'}] | sort=None | top_n=None
+Q: tasks and services by branch
+  status: clarification_needed
+  A: aggregate | metrics=['task_count', 'service_totals'] | groups=['branch'] | filters=[] | sort=None | top_n=None
+  clar: ['The requested metrics come from more than one dataset; pick one.']
+Q: عدد المهام والخدمات حسب الفرع
+  status: clarification_needed
+  A: aggregate | metrics=['task_count', 'service_totals'] | groups=['branch'] | filters=[] | sort=None | top_n=None
+  clar: ['المقاييس المطلوبة من أكثر من مصدر بيانات؛ حدّد مصدرًا واحدًا.']
+Q: average participants per task by branch in Q2 2026
+  status: ready
+  A: aggregate | metrics=['avg_participants_per_task'] | groups=['branch'] | filters=[{'dimension': 'task_date', 'operator': 'between', 'start': '2026-04-01', 'end': '2026-06-30'}] | sort=None | top_n=None
+Q: غير المتطوعين في الربع الرابع من 2025
+  status: ready
+  A: aggregate | metrics=['non_volunteer_count'] | groups=[] | filters=[{'dimension': 'task_date', 'operator': 'between', 'start': '2025-10-01', 'end': '2025-12-31'}] | sort=None | top_n=None

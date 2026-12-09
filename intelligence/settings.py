@@ -134,7 +134,6 @@ class EngineSettings:
             "encryption_key_rotation_pending": bool(self.encryption_key_previous),
             "scheduler_configured": bool(self.scheduler_secret),
             "sqlite_fallback_allowed": self.allow_sqlite_fallback,
-            "speech_input": "unavailable",
         }
 
 

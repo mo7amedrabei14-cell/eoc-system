@@ -8,7 +8,6 @@ from intelligence.planner import (
     QueryPlannerResponse,
     preserve_unchanged_analysis_ids,
     response_to_engine_plans,
-    strict_json_schema,
     validate_query_planner_response,
 )
 from intelligence.eoc.sync import SyncService
@@ -259,12 +258,6 @@ def test_semantic_ids_follow_runtime_catalog_then_require_local_registry_validat
     assert parsed.analyses[0].metrics == ["custom_measure"]
     with pytest.raises(ValidationError):
         QueryPlannerResponse.model_validate(response)
-
-    schema = strict_json_schema(QueryPlannerResponse, catalog)
-    definitions = schema["$defs"]
-    assert "custom_measure" in definitions["Analysis"]["properties"]["metrics"]["items"]["enum"]
-    assert "custom_area" in definitions["CategoricalFilter"]["properties"]["dimension"]["enum"]
-    assert "custom_day" in definitions["DateFilter"]["properties"]["dimension"]["enum"]
 
     prepared, unsupported = response_to_engine_plans(
         response,

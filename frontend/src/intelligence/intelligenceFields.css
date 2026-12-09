@@ -1,13 +1,30 @@
 /* ── semantic field governance (Owner only) ─────────────────────────────────
    Three states are deliberately distinguishable at a glance: a discovered
    column, an approved one, and one that is actually available to questions.
-   Nothing here is decoration: the left rule is the approval status. */
+   Nothing here is decoration: the left rule is the approval status.
+
+   The cards carry their own tokens, so they read as part of the analysis
+   studio's graphite/navy identity even though the surrounding dashboard chrome
+   is unchanged. Values are scoped here rather than inherited, so a host page
+   cannot leak a light surface into a governance card. */
 
 .intel-fields {
+  --if-bg: #131d2b;
+  --if-bg-2: #0f1927;
+  --if-line: rgba(198, 214, 232, 0.14);
+  --if-line-strong: rgba(198, 214, 232, 0.24);
+  --if-ink: #e9eff7;
+  --if-muted: #93a2b4;
+  --if-accent: #e11d33;
+  --if-ok: #3ecf9a;
+  --if-warn: #e0a64a;
+  --if-danger: #ff6b70;
+
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
   gap: 0.85rem;
   margin-top: 0.9rem;
+  color: var(--if-ink);
 }
 
 .intel-fields__card {
@@ -15,15 +32,15 @@
   flex-direction: column;
   gap: 0.7rem;
   padding: 0.9rem 1rem;
-  border: 1px solid var(--border, rgba(15, 28, 38, 0.12));
-  border-inline-start: 3px solid rgba(15, 28, 38, 0.2);
+  border: 1px solid var(--if-line);
+  border-inline-start: 3px solid rgba(198, 214, 232, 0.2);
   border-radius: 12px;
-  background: var(--surface, #fff);
+  background: var(--if-bg);
 }
 
-.intel-fields__card[data-status='approved'] { border-inline-start-color: #0f6b4c; }
-.intel-fields__card[data-status='rejected'] { border-inline-start-color: #a3201b; }
-.intel-fields__card[data-status='needs_review'] { border-inline-start-color: #8a5a10; }
+.intel-fields__card[data-status='approved'] { border-inline-start-color: var(--if-ok); }
+.intel-fields__card[data-status='rejected'] { border-inline-start-color: var(--if-danger); }
+.intel-fields__card[data-status='needs_review'] { border-inline-start-color: var(--if-warn); }
 
 .intel-fields__head {
   display: flex;
@@ -40,11 +57,11 @@
   min-width: 0;
 }
 
-.intel-fields__ident strong { font-size: 0.95rem; }
+.intel-fields__ident strong { font-size: 0.95rem; color: var(--if-ink); }
 
 .intel-fields__ident code {
   font-size: 0.7rem;
-  color: var(--muted, #64737f);
+  color: var(--if-muted);
   word-break: break-all;
 }
 
@@ -68,20 +85,21 @@
   gap: 0.1rem;
   padding: 0.35rem 0.45rem;
   border-radius: 8px;
-  background: rgba(15, 28, 38, 0.04);
+  background: var(--if-bg-2);
 }
 
 .intel-fields__meta dt {
   font-size: 0.62rem;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--muted, #64737f);
+  color: var(--if-muted);
 }
 
 .intel-fields__meta dd {
   margin: 0;
   font-size: 0.8rem;
   font-variant-numeric: tabular-nums;
+  color: var(--if-ink);
 }
 
 .intel-fields__form {
@@ -95,7 +113,7 @@
   flex-direction: column;
   gap: 0.22rem;
   font-size: 0.7rem;
-  color: var(--muted, #64737f);
+  color: var(--if-muted);
 }
 
 .intel-fields__wide { grid-column: 1 / -1; }
@@ -104,16 +122,16 @@
   width: 100%;
   min-height: 2.1rem;
   padding: 0.32rem 0.5rem;
-  border: 1px solid var(--border, rgba(15, 28, 38, 0.16));
+  border: 1px solid var(--if-line-strong);
   border-radius: 8px;
-  background: #fff;
-  color: var(--ink, #0d1a24);
+  background: var(--if-bg-2);
+  color: var(--if-ink);
   font: inherit;
   font-size: 0.82rem;
 }
 
 .intel-fields__control:focus-visible {
-  outline: 2px solid #ad1229;
+  outline: 2px solid var(--if-accent);
   outline-offset: 1px;
 }
 
@@ -123,10 +141,14 @@
   gap: 0.45rem;
   flex-wrap: wrap;
   padding-top: 0.2rem;
-  border-top: 1px solid rgba(15, 28, 38, 0.08);
+  border-top: 1px solid var(--if-line);
 }
 
 @media (max-width: 560px) {
   .intel-fields__meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .intel-fields__form { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .intel-fields__control { transition: none; }
 }

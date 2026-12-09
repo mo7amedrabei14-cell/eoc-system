@@ -25,15 +25,6 @@ def service(tmp_path, monkeypatch):
     monkeypatch.setenv("INTELLIGENCE_ENCRYPTION_KEY", "test-encryption-key")
     monkeypatch.setenv("INTELLIGENCE_SCHEDULER_SECRET", "test-scheduler-secret")
     monkeypatch.delenv("GOOGLE_CLIENT_ID", raising=False)
-    for key in (
-        "GEMINI_API_KEY",
-        "INTELLIGENCE_LLM_API_KEY",
-        "ANTHROPIC_API_KEY",
-        "GROQ_API_KEY",
-        "INTELLIGENCE_LLM_PROVIDER",
-        "AI_PROVIDER",
-    ):
-        monkeypatch.delenv(key, raising=False)
     from intelligence.settings import get_settings
 
     get_settings(refresh=True)

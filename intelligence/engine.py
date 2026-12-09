@@ -869,15 +869,15 @@ class IntelligenceEngine:
         )
 
         if self.interpreter is None:
-            plan_dict, provider_key, provider_error = {}, "none", "no interpreter"
+            plan_dict, interpreter_engine, interpreter_error = {}, "none", "no interpreter"
         else:
             outcome = self.interpreter.interpret(text, catalog, history)
             if isinstance(outcome, tuple) and len(outcome) == 3:
-                plan_dict, provider_key, provider_error = outcome
+                plan_dict, interpreter_engine, interpreter_error = outcome
             else:
                 plan_dict = outcome or {}
-                provider_key = getattr(self.interpreter, "key", "deterministic")
-                provider_error = ""
+                interpreter_engine = getattr(self.interpreter, "key", "deterministic")
+                interpreter_error = ""
             planner_diagnostics["trace"].append("nlu.deterministic.completed")
             for stage in ("normalized", "tokentized", "chunks_classified", "plan_built"):
                 planner_diagnostics["trace"].append(f"nlu.{stage}")
@@ -902,7 +902,7 @@ class IntelligenceEngine:
                 "code": "INVALID_LOCAL_PLAN",
                 "detail": str(exc)[:320],
             }
-            provider_error = "invalid_model_output"
+            interpreter_error = "invalid_plan_response"
             semantic_unsupported = []
             if (
                 isinstance(plan_dict, dict)
@@ -1064,7 +1064,7 @@ class IntelligenceEngine:
             user_key=user_key,
             detail={
                 "analysis_count": len(plan_dict.get("analyses", [])),
-                "interpreter": provider_key,
+                "interpreter": interpreter_engine,
             },
         )
         report_progress("complete", status=answer.get("planner_status") or answer.get("status", ""))
@@ -1075,9 +1075,8 @@ class IntelligenceEngine:
             "answer": answer,
             "conversation_id": conversation_id,
             "interpreter": {
-                "provider": provider_key,
-                "model": None,
-                "error": provider_error or "",
+                "engine": interpreter_engine,
+                "error": interpreter_error or "",
                 "context_used": context_used,
             },
             "snapshot": snapshot_info,

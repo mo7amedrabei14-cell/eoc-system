@@ -58,7 +58,7 @@ def test_no_socket_is_opened_while_answering(adapter, repository, settings, seed
     for index, question in enumerate(QUESTIONS):
         result = engine.ask(question=question, user_key=f"offline-{index}")
         assert result["answer"]["status"] not in ("EXECUTION_ERROR",)
-        assert result["interpreter"]["provider"] == "eoc-deterministic"
+        assert result["interpreter"]["engine"] == "eoc-deterministic"
 
 
 def test_no_socket_is_opened_for_a_multi_turn_conversation(
