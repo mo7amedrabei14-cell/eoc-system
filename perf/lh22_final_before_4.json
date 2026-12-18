@@ -743,7 +743,7 @@
             "entity": "localhost"
           },
           {
-            "url": "https://eoc-system-liard.vercel.app/api/health?t=1793979363863",
+            "url": "https://eoc-system-qaol.vercel.app/api/health?t=1793979363863",
             "sessionTargetType": "page",
             "protocol": "",
             "cache": "none",
@@ -779,7 +779,7 @@
             "entity": "localhost"
           },
           {
-            "url": "https://eoc-system-liard.vercel.app/api/health?t=1793979367875",
+            "url": "https://eoc-system-qaol.vercel.app/api/health?t=1793979367875",
             "sessionTargetType": "page",
             "protocol": "",
             "cache": "none",
@@ -2725,7 +2725,7 @@
     "ignoreStatusCode": false,
     "locale": "en-US",
     "blockedUrlPatterns": [
-      "*://eoc-system-liard.vercel.app/*"
+      "*://eoc-system-qaol.vercel.app/*"
     ],
     "additionalTraceCategories": null,
     "extraHeaders": null,
@@ -3098,7 +3098,7 @@
     {
       "name": "vercel.app",
       "origins": [
-        "https://eoc-system-liard.vercel.app"
+        "https://eoc-system-qaol.vercel.app"
       ],
       "isUnrecognized": true
     }
